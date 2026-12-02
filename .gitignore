@@ -10,5 +10,6 @@ output/
 tmp/
 work/
 out/
+.cloudbase-release-state.json
 
 /public/cuotiben/

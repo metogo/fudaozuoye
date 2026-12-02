@@ -35,13 +35,46 @@ import { OriginalQuestion } from "./original-question";
 import { RepairOriginalQuestion } from "./repair-original-question";
 import { supportsRectangleExperiment } from "@/lib/learning/rectangle-experiment";
 import type { MapFocus } from "@/lib/learning/knowledge-map-preview";
+import type { PayAbVariant, WechatUserEntitlement } from "@/lib/learning/wechat/types";
+import { formatDateZh } from "@/lib/browser/pay-ab";
+import { WechatEnvBanner } from "./wechat-env-guide";
 const StepBlank = createOptionalLearningFeature<ComponentProps<typeof import("./step-blank").StepBlank>>(() => import("./step-blank").then(module => ({ default: module.StepBlank })), "步骤练习");
 const ConversationExport = createOptionalLearningFeature<ComponentProps<typeof import("./conversation-export").ConversationExport>>(() => import("./conversation-export").then(module => ({ default: module.ConversationExport })), "对话导出");
 const ConversationKnowledgeMap = createOptionalLearningFeature<ComponentProps<typeof import("./conversation-knowledge-map").ConversationKnowledgeMap>>(() => import("./conversation-knowledge-map").then(module => ({ default: module.ConversationKnowledgeMap })), "知识图谱", <ConversationMapPending/>);
 const SelectionAsk = createOptionalLearningFeature<ComponentProps<typeof import("./selection-ask").SelectionAsk>>(() => import("./selection-ask").then(module => ({ default: module.SelectionAsk })), "划词提问", null);
 const RectangleExperiment = createOptionalLearningFeature<ComponentProps<typeof import("./rectangle-experiment").RectangleExperiment>>(() => import("./rectangle-experiment").then(module => ({ default: module.RectangleExperiment })), "小实验");
 
+export interface LearningChatPayAccountProps {
+  abVariant: PayAbVariant;
+  isWechat: boolean;
+  loading?: boolean;
+  authenticated: boolean;
+  displayName?: string | null;
+  entitlement: WechatUserEntitlement | null;
+  onOpenAccount: () => void;
+  onOpenPaywall: () => void;
+  onOpenWechatGuide: () => void;
+  onStartLogin: () => void;
+}
+
+export interface SheetSessionBannerProps {
+  activeNumber?: string;
+  remainingCount: number;
+  hasNextItem: boolean;
+  nextItemNumber?: string;
+  busy?: boolean;
+  onReturnToSheet: () => void;
+  onNextItem?: () => void;
+}
+
 interface LearningChatProps {
+  payAccount?: LearningChatPayAccountProps;
+  sheetSessionBanner?: SheetSessionBannerProps | null;
+  vipTheme?: boolean;
+  vipFlipping?: boolean;
+  serviceStatus?: "loading" | "ready" | "error";
+  serviceError?: string;
+  onRetryService?: () => void;
   stateToken?: string;
   homeMotionPaused?: boolean;
   onTranscribeStep?: (gateId: string, blob: Blob, signal: AbortSignal) => Promise<{ text: string; confidence: number }>;
@@ -62,6 +95,7 @@ interface LearningChatProps {
   onFile: (file: File, replaceProblem?: boolean) => void;
   onResponsePhoto: (file: File, intent: "answer" | "question") => void;
   onWhiteboard: (intent: "answer" | "question") => void;
+  onOpenSheetCheck?: () => void;
   onSend: (text: string) => void | boolean | Promise<void | boolean>;
   onQuestion: (text: string, quote?: string) => void;
   onChoice: (gate: LearningGate, choice: LearningChoice) => void;
@@ -297,14 +331,28 @@ export function LearningChat(props: LearningChatProps) {
     area.scrollTo({ top: area.scrollHeight, behavior: "smooth" });
   };
 
-  return <main className={`${headerStyles.shell} learning-chat-shell mx-auto flex h-dvh w-full max-w-3xl flex-col overflow-hidden ${isHome ? "home-chat-shell" : "lesson-chat-shell bg-[#f7f6f2]"}`}>
+  const effectiveVip = props.vipTheme ?? Boolean(props.payAccount?.entitlement?.isMember);
+
+  return <main className={`${headerStyles.shell} learning-chat-shell mx-auto flex h-dvh w-full max-w-3xl flex-col overflow-hidden ${isHome ? `home-chat-shell${effectiveVip ? " home-vip-theme" : ""}${props.vipFlipping ? " home-vip-flipping" : ""}` : "lesson-chat-shell bg-[#f7f6f2]"}`}>
     <header ref={headerRef} className={`chat-header z-20 flex shrink-0 items-center justify-between px-4 backdrop-blur-xl sm:px-6 ${isHome ? "home-chat-header py-4" : "border-b border-stone-200/80 bg-[#f7f6f2]/92 py-3"}`}>
-      <div className={`flex min-w-0 items-center ${isHome ? "gap-2.5" : "gap-3"}`}>
-        <CommaCompanion className="brand-mark" thinking={props.busy} canCelebrate={!props.notice && !hasPendingRetry}/>
+      <div className={`flex min-w-0 items-center ${isHome ? "gap-2.5" : "gap-2"}`}>
+        {!isHome && (
+          <button
+            type="button"
+            onClick={props.onNewProblem}
+            aria-label={t("返回首页")}
+            title={t("返回首页")}
+            className="chat-back-home flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-stone-600 transition hover:bg-stone-200/60 hover:text-stone-950 active:scale-95"
+          >
+            <ChevronIcon className="h-5 w-5 rotate-180"/>
+          </button>
+        )}
+        <CommaCompanion className="brand-mark" thinking={props.busy} canCelebrate={!props.notice && !hasPendingRetry} vip={effectiveVip}/>
         {isHome && <span className="home-brand text-xs font-semibold tracking-wide text-stone-600">{t("专注作业")}</span>}
         {!isHome && props.session && <span className="block truncate text-[10px] font-medium text-stone-400">{t("模型识别为{grade}题", { grade: t(gradeBandLabels[props.session.problem.gradeBand]) })}</span>}
       </div>
       <div className="chat-header-actions flex shrink-0 items-center gap-1">
+        {isHome && props.payAccount?.abVariant === "pay" && <HeaderPayAccountPill account={props.payAccount} vip={effectiveVip}/>}
         {isHome && <UiLanguageSwitch/>}
         {props.messages.length > 0 && <button type="button" onClick={() => setExportOpen(true)} aria-label={t("导出 PDF")} title={t("导出当前全部对话")} className="chat-export-trigger flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-xl px-2 text-xs font-medium text-stone-500 transition hover:bg-white hover:text-emerald-800"><DownloadIcon className="h-[18px] w-[18px]"/><span className="hidden min-[380px]:inline">{t("导出 PDF")}</span></button>}
         {props.session && <button type="button" onClick={props.onNewProblem} aria-label={t("开始新题")} title={t("开始新题")} className="chat-new-problem min-h-11 rounded-xl px-3 text-xs font-semibold text-stone-500 transition hover:bg-white hover:text-stone-900"><RefreshIcon className="h-[18px] w-[18px]"/><span>{t("开始新题")}</span></button>}
@@ -312,11 +360,48 @@ export function LearningChat(props: LearningChatProps) {
     </header>
 
     <div ref={scrollRef} tabIndex={-1} aria-label={t("对话内容")} onScroll={updateScrollState} className={`chat-scroll min-h-0 flex-1 overflow-y-auto overscroll-y-contain px-4 sm:px-6 ${isHome ? "home-chat-scroll pb-5 pt-0" : "pb-7 pt-5"}`}>
-      {isHome ? <EmptyConversation statisticsEnabled={props.statisticsEnabled} ready={props.ready} fileError={fileError} motionPaused={props.busy || props.homeMotionPaused}/> : <div className="mx-auto flex w-full max-w-2xl flex-col gap-4">
+      {isHome ? <EmptyConversation statisticsEnabled={props.statisticsEnabled} ready={props.ready} serviceStatus={props.serviceStatus} serviceError={props.serviceError} onRetryService={props.onRetryService} fileError={fileError} motionPaused={props.busy || props.homeMotionPaused} payAccount={props.payAccount} vip={effectiveVip}/> : <div className="mx-auto flex w-full max-w-2xl flex-col gap-4">
+        {props.sheetSessionBanner && (
+          <div className="sheet-lesson-bar flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-emerald-200/80 bg-[#f2f8f4] px-3.5 py-2.5 text-xs text-emerald-950 shadow-[0_2px_10px_rgba(20,66,54,0.05)]">
+            <div className="flex min-w-0 items-center gap-2">
+              <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-600" aria-hidden="true" />
+              <span className="truncate font-semibold">
+                {props.sheetSessionBanner.activeNumber
+                  ? `整页批改 · 第 ${props.sheetSessionBanner.activeNumber} 题`
+                  : "整页批改进行中"}
+                {props.sheetSessionBanner.remainingCount > 0
+                  ? ` · 还剩 ${props.sheetSessionBanner.remainingCount} 题待订正`
+                  : " · 本页待订正题已全部听讲 ✓"}
+              </span>
+            </div>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <button
+                type="button"
+                disabled={props.sheetSessionBanner.busy}
+                onClick={props.sheetSessionBanner.onReturnToSheet}
+                className="rounded-xl border border-emerald-200 bg-white px-2.5 py-1.5 text-[11.5px] font-semibold text-emerald-900 transition hover:bg-emerald-50 disabled:opacity-50"
+              >
+                返回批改单
+              </button>
+              {props.sheetSessionBanner.hasNextItem && props.sheetSessionBanner.onNextItem && (
+                <button
+                  type="button"
+                  disabled={props.sheetSessionBanner.busy}
+                  onClick={props.sheetSessionBanner.onNextItem}
+                  className="rounded-xl bg-[#19473b] px-2.5 py-1.5 text-[11.5px] font-semibold text-white transition hover:bg-[#21594b] disabled:opacity-50"
+                >
+                  {props.sheetSessionBanner.nextItemNumber
+                    ? `下一错题 (${props.sheetSessionBanner.nextItemNumber}) →`
+                    : "下一道错题 →"}
+                </button>
+              )}
+            </div>
+          </div>
+        )}
         {originalQuestion && <OriginalQuestion key={originalQuestion.id} message={originalQuestion} problem={props.session?.problem}/>}
         {originalQuestion && <RepairOriginalQuestion key={`repair:${originalQuestion.id}`} message={originalQuestion} problem={props.session?.problem} busy={props.busy} onFile={props.onFile}/>}
         {!props.reviewProblem && (props.session && props.stateToken
-          ? <ConversationKnowledgeMap key={`${props.session.requestId}:${JSON.stringify(props.session.problem)}`} session={props.session} stateToken={props.stateToken} enabled={firstLessonComplete || knowledgeMapOpen} messages={visibleChatMessages} hideGuide={solutionDisplay === "locked"} open={knowledgeMapOpen} focus={knowledgeMapFocus} onOpen={openKnowledgeMap} onClose={() => setKnowledgeMapOpen(false)}/>
+          ? <ConversationKnowledgeMap key={`map:${props.session.requestId}:${JSON.stringify(props.session.problem)}`} session={props.session} stateToken={props.stateToken} enabled={firstLessonComplete || knowledgeMapOpen} messages={visibleChatMessages} hideGuide={solutionDisplay === "locked"} open={knowledgeMapOpen} focus={knowledgeMapFocus} onOpen={openKnowledgeMap} onClose={() => setKnowledgeMapOpen(false)}/>
           : props.busy && !props.session ? <ConversationMapPending/> : null)}
         <MessageList messages={visibleChatMessages} initialReading={Boolean(initialReading)} originalQuestionId={originalQuestion?.id} solutionDisplay={solutionDisplay} retryMessageId={props.retryLabel ? props.retryMessageId : null} busy={props.busy} onRetry={props.retryLabel ? props.onRetry : undefined}/>
         {props.reviewProblem && (props.reviewProblem.missingVisualInformation?.length
@@ -325,20 +410,20 @@ export function LearningChat(props: LearningChatProps) {
         {initialReading ? <FirstExplanationPending label={props.loadingLabel} text={visibleChatMessages.find(message => message.role === "assistant" && message.kind === "assistant" && message.status === "streaming")?.text}/> : <ChatThinking active={props.busy && !hasActiveChatStream && !hasAssistantOutputForCurrentTurn} label={props.loadingLabel}/>}
         {isPreparingNextTurn && gate?.kind !== "step_answer" && <NextTurnPlaceholder/>}
         {(!props.busy || gate?.kind === "step_answer") && (!hasPendingRetry || gate?.kind === "step_answer") && gate && <GateCard busy={props.busy} onTranscribeStep={props.onTranscribeStep} gate={gate} answerChoices={answerChoices} choicesDerivedFromPrompt={choicesDerivedFromPrompt} allowFullSolution={!props.session?.flow.viewedSolution} illustrationAvailability={props.illustrationAvailability ?? { available: true }} onChoice={props.onChoice} onAnswer={props.onSend}
-          knowledgeMapAction={!props.busy && !hasPendingRetry && !props.reviewProblem && props.session && props.stateToken ? <KnowledgeMapPreview key={props.session.requestId} session={props.session} onOpen={openKnowledgeMap}/> : null}/>}
-        {!gate && !props.busy && !hasPendingRetry && !props.reviewProblem && props.session && props.stateToken && <KnowledgeMapPreview key={props.session.requestId} session={props.session} onOpen={openKnowledgeMap}/>}
+          knowledgeMapAction={!props.busy && !hasPendingRetry && !props.reviewProblem && props.session && props.stateToken ? <KnowledgeMapPreview key={`map-preview:${props.session.requestId}`} session={props.session} onOpen={openKnowledgeMap}/> : null}/>}
+        {!gate && !props.busy && !hasPendingRetry && !props.reviewProblem && props.session && props.stateToken && <KnowledgeMapPreview key={`map-preview:${props.session.requestId}`} session={props.session} onOpen={openKnowledgeMap}/>}
         {props.session && !props.reviewProblem && !hasPendingRetry && gate && ["understanding", "solution_review", "post_solution"].includes(gate.kind)
           && props.session.flow.pathNodeIds.length === 0 && supportsRectangleExperiment(props.session.problem)
           && visibleChatMessages.some(message => message.role === "assistant" && message.kind === "assistant" && message.status === "complete")
-          && <RectangleExperiment key={props.session.requestId} disabled={props.busy} onAsk={props.onQuestion}/>}
+          && <RectangleExperiment key={`rect-exp:${props.session.requestId}`} disabled={props.busy} onAsk={props.onQuestion}/>}
         {BOARD_UI_ENABLED && !props.busy && !hasPendingRetry && props.onReopenBoard && props.session?.flow.stage !== "complete" && <button type="button" onClick={props.onReopenBoard} className="flex min-h-11 w-full items-center justify-between rounded-2xl border border-stone-200 bg-white/70 px-4 text-left text-[11px] font-semibold text-stone-600 transition hover:border-stone-400 hover:bg-white active:scale-[.99]"><span>{t("再次查看刚才的板书")}</span><span className="text-[9px] font-normal text-stone-400">{t("不改变当前任务")}</span></button>}
         {!props.busy && props.session?.flow.stage === "complete" && !gate && <CompletionActions session={props.session} onTransfer={props.onRequestTransfer} onNew={props.onNewProblem}/>}
         {!props.busy && props.session?.flow.stage === "reviewed_complete" && !gate && <ReviewCompletionActions onRetryOriginal={props.onRetryOriginal} onTransfer={props.onRequestTransfer} onNew={props.onNewProblem}/>}
         {/* Async suggestions must follow all task controls so arriving questions cannot push a button out from under a tap. */}
         {showSuggestions && <div ref={suggestionsRef}><SuggestedQuestionTrail suggestions={activeSuggestions} onSuggestion={props.onSuggestion}/></div>}
       </div>}
-    {exportOpen && <ConversationExport key={props.session?.requestId ?? "pending"} messages={props.messages} session={props.session} onClose={() => setExportOpen(false)}/>}
-    {props.session && <SelectionAsk key={props.session.requestId} root={scrollRef} disabled={knowledgeMapOpen || exportOpen || Boolean(quote) || props.busy || hasPendingRetry || Boolean(props.reviewProblem)} onAsk={(text, range) => {
+    {exportOpen && <ConversationExport key={`export:${props.session?.requestId ?? "pending"}`} messages={props.messages} session={props.session} onClose={() => setExportOpen(false)}/>}
+    {props.session && <SelectionAsk key={`selection:${props.session.requestId}`} root={scrollRef} disabled={knowledgeMapOpen || exportOpen || Boolean(quote) || props.busy || hasPendingRetry || Boolean(props.reviewProblem)} onAsk={(text, range) => {
       if (text.length > 12000) { setFileError("选中文字过长，请将引用控制在 12000 字以内。"); return; }
       flushSync(() => {
         setSelectedQuote({ text, range, requestId: props.session!.requestId });
@@ -362,10 +447,47 @@ export function LearningChat(props: LearningChatProps) {
         {t(chatJumpLabel(hasNewContent, showSuggestionHint))}
       </button>}
       {isHome && <div className="home-entry-actions mx-auto max-w-2xl">
-        <label className={`home-camera-action ${!props.ready ? "is-unavailable" : ""}`}>
-          <span className="home-camera-copy"><span>{t("拍照发题")}</span><ArrowIcon/></span><span className="home-camera-lens"><CameraIcon/></span>
-          <input aria-label={t("拍照发题")} disabled={!props.ready} type="file" accept="image/*" capture="environment" className="sr-only" onChange={fileChange}/>
-        </label>
+        {props.onOpenSheetCheck ? (
+          <div className="home-core-grid">
+            <label className={`home-core-card home-core-card--solve ${!props.ready ? "is-unavailable" : ""}`}>
+              <div className="home-core-card__head">
+                <span className="home-core-card__lens" aria-hidden="true"><CameraIcon/></span>
+                <ArrowIcon className="home-core-card__arrow"/>
+              </div>
+              <div className="home-core-card__body">
+                <span className="home-core-card__title">{t("拍照解题")}</span>
+                <span className="home-core-card__desc">{t("单题拍图 · 一步步讲透")}</span>
+              </div>
+              <input aria-label={t("拍照解题")} disabled={!props.ready} type="file" accept="image/*" capture="environment" className="sr-only" onChange={fileChange}/>
+            </label>
+            <button
+              type="button"
+              className="home-core-card home-core-card--sheet home-sheet-beta-entry"
+              disabled={!props.ready}
+              onClick={props.onOpenSheetCheck}
+            >
+              <div className="home-core-card__head">
+                <span className="home-core-card__sheet-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M14 2.5H7.2A2.2 2.2 0 0 0 5 4.7v14.6a2.2 2.2 0 0 0 2.2 2.2h9.6a2.2 2.2 0 0 0 2.2-2.2V7.5L14 2.5Z"/>
+                    <path d="M14 2.5v5h5"/>
+                    <path d="m9.2 14.4 2 2 4-4.2"/>
+                  </svg>
+                </span>
+                <span className="home-core-card__badge">{t("内测")}</span>
+              </div>
+              <div className="home-core-card__body">
+                <span className="home-core-card__title">{t("整页批改")}</span>
+                <span className="home-core-card__desc">{t("整卷速查 · 错题一键讲")}</span>
+              </div>
+            </button>
+          </div>
+        ) : (
+          <label className={`home-camera-action ${!props.ready ? "is-unavailable" : ""}`}>
+            <span className="home-camera-copy"><span>{t("拍照发题")}</span><ArrowIcon/></span><span className="home-camera-lens"><CameraIcon/></span>
+            <input aria-label={t("拍照发题")} disabled={!props.ready} type="file" accept="image/*" capture="environment" className="sr-only" onChange={fileChange}/>
+          </label>
+        )}
         <div className="home-secondary-actions">
           <label className={`home-secondary-action ${!props.ready ? "is-unavailable" : ""}`}>
             <ImageIcon className="h-6 w-6"/><span>{t("从相册选择题目")}</span><ChevronIcon className="home-action-chevron"/>
@@ -375,7 +497,10 @@ export function LearningChat(props: LearningChatProps) {
         </div>
       </div>}
       {currentTask && !quote && <div className="mx-auto mb-2 flex max-w-2xl items-center gap-2 px-1"><span className="h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500"/><div className="min-w-0 flex-1"><span className="mr-1.5 text-[9px] font-semibold tracking-[.08em] text-stone-400">{t("当前环节")}</span><span className="text-[11px] font-semibold text-stone-600">{t(currentTask.intent)}</span></div>{answerMode && <button type="button" disabled={props.busy} onClick={() => { setQuestionGateId(questionMode ? null : gate?.id ?? null); setSelectedQuote(null); setInput(""); textareaRef.current?.focus(); }} className="min-h-11 shrink-0 rounded-xl px-2 text-[10px] font-semibold text-stone-500 transition hover:text-stone-900 disabled:opacity-40">{questionMode ? t("返回作答") : t("改为提问")}</button>}</div>}
-      {isHome && <div className="home-input-toolbar mx-auto flex max-w-2xl justify-end"><HomeExamples disabled={!props.ready || props.busy || hasPendingRetry} value={input} onSelect={text => { setInput(text); setFileError(""); }}/></div>}
+      {isHome && <div className={`home-input-toolbar mx-auto flex max-w-2xl items-center ${props.payAccount?.abVariant === "pay" ? "justify-between gap-2" : "justify-end"}`}>
+        {props.payAccount?.abVariant === "pay" && <HomeQuotaStrip account={props.payAccount}/>}
+        <HomeExamples disabled={!props.ready || props.busy || hasPendingRetry} value={input} onSelect={text => { setInput(text); setFileError(""); }}/>
+      </div>}
       <div className={`composer-surface mx-auto flex max-w-2xl flex-col gap-2 rounded-[22px] border border-stone-200 bg-white p-2 shadow-[0_10px_30px_rgba(41,37,36,.1)] focus-within:border-stone-400 ${isHome ? "home-input-panel" : ""}`}>
         <div className="chat-composer__input-row flex w-full items-end gap-1">
           {isHome && <KeyboardIcon className="home-input-icon h-6 w-6 shrink-0"/>}
@@ -413,12 +538,165 @@ export function chatJumpLabel(hasNewContent: boolean, hasSuggestionsBelow: boole
   return hasSuggestionsBelow ? hasNewContent ? "有新讲解 · 猜你想问 ↓" : "下面有猜你想问 ↓" : "有新讲解 ↓";
 }
 
-function EmptyConversation({ ready, fileError, motionPaused, statisticsEnabled }: { statisticsEnabled?: boolean; ready: boolean; fileError: string; motionPaused?: boolean }) {
+function EmptyConversation({
+  ready,
+  serviceStatus = ready ? "ready" : "loading",
+  serviceError,
+  onRetryService,
+  fileError,
+  motionPaused,
+  statisticsEnabled,
+  payAccount,
+  vip = false,
+}: {
+  statisticsEnabled?: boolean;
+  ready: boolean;
+  serviceStatus?: "loading" | "ready" | "error";
+  serviceError?: string;
+  onRetryService?: () => void;
+  fileError: string;
+  motionPaused?: boolean;
+  payAccount?: LearningChatPayAccountProps;
+  vip?: boolean;
+}) {
   const t = useUiText();
+  const [slowConnect, setSlowConnect] = useState(false);
+
+  useEffect(() => {
+    if (ready || serviceStatus === "error") return;
+    const timer = window.setTimeout(() => setSlowConnect(true), 1200);
+    return () => window.clearTimeout(timer);
+  }, [ready, serviceStatus]);
+
+  const showWakingHint = !ready && serviceStatus !== "error" && slowConnect;
+
   return <section className="empty-chat home-canvas relative mx-auto w-full max-w-2xl px-3 pb-6 pt-8 sm:px-4 sm:pb-8">
-    <HomeWelcomeHero active={!motionPaused} statisticsEnabled={statisticsEnabled}/>
-    {(fileError || !ready) && <p className="relative z-10 mt-3 flex items-center gap-2 text-[9px] leading-5 text-red-700"><InfoIcon className="h-3.5 w-3.5 shrink-0"/>{fileError ? t(fileError) : t("AI 服务正在准备")}</p>}
+    {payAccount?.abVariant === "pay" && !payAccount.isWechat && <WechatEnvBanner onOpenGuide={payAccount.onOpenWechatGuide}/>}
+    <HomeWelcomeHero active={!motionPaused} statisticsEnabled={statisticsEnabled} abVariant={payAccount?.abVariant ?? "pay"} vip={vip} vipNickname={payAccount?.displayName}/>
+    {fileError && (
+      <p className="relative z-10 mt-3 flex items-center gap-2 text-xs leading-5 text-red-700">
+        <InfoIcon className="h-3.5 w-3.5 shrink-0"/>
+        {t(fileError)}
+      </p>
+    )}
+    {!fileError && !ready && serviceStatus === "error" && (
+      <div className="home-startup-status home-startup-status--error relative z-10" role="status">
+        <InfoIcon className="h-3.5 w-3.5 shrink-0"/>
+        <span>{serviceError ? t(serviceError) : t("服务暂时无法准备")}</span>
+        {onRetryService && (
+          <button type="button" onClick={onRetryService} className="home-startup-status__retry">
+            {t("重新连接")}
+          </button>
+        )}
+      </div>
+    )}
+    {!fileError && showWakingHint && (
+      <p className="home-startup-status relative z-10" role="status">
+        <span className="home-startup-status__dot" aria-hidden="true"/>
+        <span>{t("小逗号正在连线，马上就好…")}</span>
+      </p>
+    )}
   </section>;
+}
+
+function HeaderPayAccountPill({ account, vip }: { account: LearningChatPayAccountProps; vip: boolean }) {
+  if (!account.isWechat && !account.authenticated) {
+    return (
+      <button
+        type="button"
+        onClick={account.onOpenWechatGuide}
+        className="pay-account-pill flex min-h-9 shrink-0 items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3.5 text-xs font-semibold text-emerald-800 whitespace-nowrap transition hover:bg-emerald-100 active:scale-95"
+      >
+        <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-600" />
+        <span>微信打开</span>
+      </button>
+    );
+  }
+  if (!account.authenticated) {
+    if (account.loading) {
+      return (
+        <span className="pay-account-pill pay-account-pill--loading flex min-h-9 shrink-0 items-center gap-1.5 rounded-full border border-stone-200 bg-white/80 px-3.5 text-xs font-medium text-stone-400 whitespace-nowrap">
+          同步状态…
+        </span>
+      );
+    }
+    return (
+      <button
+        type="button"
+        onClick={account.onStartLogin}
+        className="pay-account-pill flex min-h-9 shrink-0 items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3.5 text-xs font-semibold text-emerald-800 whitespace-nowrap transition hover:bg-emerald-100 active:scale-95"
+      >
+        <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-600" />
+        <span>微信登录</span>
+      </button>
+    );
+  }
+  const ent = account.entitlement;
+  if (vip && ent?.isMember) {
+    return (
+      <button
+        type="button"
+        onClick={account.onOpenAccount}
+        className="pay-account-pill pay-account-pill--vip flex min-h-9 shrink-0 items-center gap-1.5 rounded-full border border-amber-300 bg-amber-50/95 px-3.5 text-xs font-semibold text-amber-900 whitespace-nowrap transition hover:bg-amber-100 active:scale-95"
+      >
+        <span aria-hidden="true" className="text-[11px] leading-none text-amber-600">✦</span>
+        <span>{ent.earlyBirdSeatNo ? `首批会员 #${ent.earlyBirdSeatNo}` : "无限会员"}</span>
+      </button>
+    );
+  }
+  const remaining = ent?.freeQuotaRemaining ?? 5;
+  const low = remaining <= 1;
+  return (
+    <button
+      type="button"
+      onClick={remaining === 0 ? account.onOpenPaywall : account.onOpenAccount}
+      className={`pay-account-pill flex min-h-9 shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-xs font-semibold whitespace-nowrap transition active:scale-95 ${
+        low
+          ? "border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100"
+          : "border-stone-200 bg-white text-stone-700 hover:bg-stone-50"
+      }`}
+    >
+      <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${low ? "bg-amber-500" : "bg-emerald-500"}`} />
+      <span>{remaining === 0 ? "升级无限用" : `剩 ${remaining} 题`}</span>
+    </button>
+  );
+}
+
+function HomeQuotaStrip({ account }: { account: LearningChatPayAccountProps }) {
+  if (!account.authenticated) {
+    return (
+      <button
+        type="button"
+        onClick={account.isWechat ? account.onStartLogin : account.onOpenWechatGuide}
+        className="truncate text-left text-[11px] font-medium text-stone-500 transition hover:text-emerald-800"
+      >
+        {account.isWechat ? "微信快捷登录 · 免费体验 5 题" : "微信内打开 · 免费体验 5 题"}
+      </button>
+    );
+  }
+  const ent = account.entitlement;
+  if (ent?.isMember) {
+    return (
+      <button
+        type="button"
+        onClick={account.onOpenAccount}
+        className="truncate text-left text-[11px] font-semibold text-amber-800 transition hover:underline"
+      >
+        ✦ VIP 无限会员{ent.membershipExpiresAt ? ` · 至 ${formatDateZh(ent.membershipExpiresAt)}` : ""}
+      </button>
+    );
+  }
+  const remaining = ent?.freeQuotaRemaining ?? 0;
+  const total = ent?.freeQuotaTotal ?? 5;
+  return (
+    <button
+      type="button"
+      onClick={account.onOpenPaywall}
+      className={`truncate text-left text-[11px] font-medium transition hover:underline ${remaining <= 1 ? "text-amber-700" : "text-stone-500"}`}
+    >
+      {remaining > 0 ? `免费体验剩余 ${remaining}/${total} 题 · 升级无限用` : "免费 5 题已用完 · 开通无限使用"}
+    </button>
+  );
 }
 
 function ReasoningLevelPicker({ levels, level, onLevel }: { levels: ReasoningAvailability[]; level: ReasoningLevel; onLevel: (level: ReasoningLevel) => void }) {
@@ -591,7 +869,7 @@ function ReviewCompletionActions({ onRetryOriginal, onTransfer, onNew }: { onRet
 }
 
 function composerPlaceholder(session: LearningSession | null, ready: boolean) {
-  if (!ready && !session) return "AI 服务正在准备";
+  if (!ready && !session) return "正在唤醒小逗号，可先输入题目…";
   if (!session) return "输入一道题目…";
   return "继续问这道题…";
 }

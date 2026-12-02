@@ -24,6 +24,7 @@ async function setup() {
   const session = analyzeMock(recognizeMock("math", "junior"), "doubao");
   session.problem.text = "面积 rac{3 oot{3}{}}{2}";
   const messages = [{ id: "original", role: "user", kind: "user", text: "原题", imageAssetId: "saved-original", status: "complete" }, { id: "explanation", role: "assistant", kind: "assistant", text: "旧讲解", status: "complete" }];
+  sessionStorage.setItem("fdzy-pay-ab-v1", "legacy");
   sessionStorage.setItem("education-chat-session-v3", JSON.stringify({ session, stateToken: "x".repeat(48), messages }));
   vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ reasoningLevels: [{ id: "light", label: "轻度", available: true }] }))));
   render(<EducationChatApp/>);

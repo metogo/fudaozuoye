@@ -118,7 +118,7 @@ stage_env_snapshot() {
 
 start_api() {
   PORT="$api_port" \
-  HOST=localhost \
+  HOST=0.0.0.0 \
   PUBLIC_APP_ORIGIN="http://localhost:$web_port" \
   NODE_ENV=development \
   run_node_with_env_snapshot "$env_snapshot" "$project_dir/functions/learning-api/dist/functions/learning-api/src/index.js" &

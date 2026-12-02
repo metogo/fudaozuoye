@@ -338,9 +338,11 @@ describe("LearningChat", () => { beforeEach(() => { Object.defineProperty(global
    fireEvent.click(screen.getByRole("button", { name: "导出 PDF" }));
    expect(await screen.findByText("导出预览")).not.toBeNull();
    fireEvent.click(screen.getByRole("button", { name: "关闭导出" }));
+   expect(screen.queryByText("导出预览")).toBeNull();
    fireEvent.click(screen.getByRole("button", { name: "本题知识图谱" }));
    expect(await screen.findByText("知识图谱页面")).not.toBeNull();
    fireEvent.click(screen.getByRole("button", { name: "关闭图谱" }));
+   expect(screen.queryByText("知识图谱页面")).toBeNull();
  });
  it("首页拒绝过大图片并可直接进入白板写题", () => {
    const onWhiteboard = vi.fn();

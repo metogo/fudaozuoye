@@ -1,6 +1,7 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { ServiceError } from "./errors";
 import { statisticsDatabase, type StatisticsDatabase, STATISTICS_COLLECTION } from "./question-statistics";
+import { isPaidEntryTicket, verifyPaidEntryTicket } from "./wechat/quota-bridge";
 
 export const DAILY_QUESTION_LIMIT = 30;
 export const DAILY_QUESTION_MESSAGE = "今天已经开启了 30 道题。先把学过的题消化一下吧，明天北京时间 0 点后，小逗号继续陪你学。当前题目仍可继续追问和查看讲解。";
@@ -110,7 +111,13 @@ export function createQuestionQuotaStore(db: StatisticsDatabase) {
 export function questionQuotaStore() { return createQuestionQuotaStore(statisticsDatabase()); }
 
 export async function authorizeQuestionEntry(form: FormData, stage: "recognize" | "recognize_text" | "full", value: string | Uint8Array) {
-  try { await questionQuotaStore().authorize(form.get("entryTicket"), stage, questionHash(value)); }
+  const rawTicket = form.get("entryTicket");
+  const hash = questionHash(value);
+  if (isPaidEntryTicket(rawTicket)) {
+    verifyPaidEntryTicket(rawTicket, stage, hash);
+    return;
+  }
+  try { await questionQuotaStore().authorize(rawTicket, stage, hash); }
   catch (error) {
     if (error instanceof ServiceError) throw error;
     throw new ServiceError("暂时无法核对今日解题次数，请稍后重试。已打开的题目不受影响。", 503, "QUESTION_QUOTA_UNAVAILABLE", true);

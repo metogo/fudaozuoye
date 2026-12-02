@@ -13,7 +13,7 @@ export async function verifyNotebookRelease(apiBase, origin, request = fetch) {
   for (const model of ["doubao", models[0].id]) {
     const response = await request(url, {
       method: "POST", headers: { Origin: origin, "Content-Type": "application/json" },
-      body: JSON.stringify({ model, q: "有6本书，又收到7本，一共有几本？用阿拉伯数字回答。", child: "", entryId: randomUUID(), deviceId }),
+      body: JSON.stringify({ model, q: "有6本书，又收到7本，一共有几本？用阿拉伯数字回答。", child: "", entryId: randomUUID(), deviceId, abVariant: "legacy" }),
       signal: AbortSignal.timeout(125000),
     });
     if (!response.ok) throw new Error(model + " 错题本真实解析失败（HTTP " + response.status + "）");

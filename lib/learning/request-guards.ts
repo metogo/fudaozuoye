@@ -14,6 +14,11 @@ export function isNotebookRequest(request: Request): boolean {
     && notebookPaths.has(new URL(request.url).pathname.replace(/^\/api(?=\/)/, ""));
 }
 
+export function isDevLanOrigin(origin: string | undefined): boolean {
+  if (process.env.NODE_ENV !== "development" || !origin) return false;
+  return /^http:\/\/(localhost|127\.0\.0\.1|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3})(:\d+)?$/.test(origin);
+}
+
 export function assertSameOrigin(request: Request): void {
   const origin = request.headers.get("origin");
   if (!origin) {
@@ -21,7 +26,7 @@ export function assertSameOrigin(request: Request): void {
     return;
   }
   const url = new URL(request.url);
-  if (origin === process.env.PUBLIC_APP_ORIGIN?.trim() || origin === "https://fudaozuoye.com" || new URL(origin).host === url.host) return;
+  if (origin === process.env.PUBLIC_APP_ORIGIN?.trim() || origin === "https://fudaozuoye.com" || new URL(origin).host === url.host || isDevLanOrigin(origin)) return;
   if (isNotebookRequest(request)) return;
   throw new Error("请求来源不合法");
 }

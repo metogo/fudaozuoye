@@ -6,6 +6,8 @@ const errors_1 = require("../errors");
 const request_guards_1 = require("../request-guards");
 const server_state_1 = require("../server-state");
 const question_quota_1 = require("../question-quota");
+const config_1 = require("../wechat/config");
+const quota_bridge_1 = require("../wechat/quota-bridge");
 function questionEntryHandler(getStore = question_quota_1.questionQuotaStore) {
     return async (request) => {
         try {
@@ -26,6 +28,20 @@ function questionEntryHandler(getStore = question_quota_1.questionQuotaStore) {
             }
             if (!body || typeof body.deviceId !== "string" || typeof body.entryId !== "string" || typeof body.inputHash !== "string")
                 throw new errors_1.ServiceError("发题信息不完整，请重试。", 400, "INVALID_REQUEST");
+            const abVariant = (0, config_1.normalizeAbVariant)(body.abVariant);
+            if (abVariant === "pay") {
+                const paidResult = await (0, quota_bridge_1.admitPaidAbQuestion)({
+                    request,
+                    productScope: "tutoring",
+                    entryId: body.entryId,
+                    inputHash: body.inputHash,
+                    abVariant: "pay",
+                    ...(typeof body.sheetFollowupToken === "string" && body.sheetFollowupToken.trim()
+                        ? { sheetFollowupToken: body.sheetFollowupToken.trim() }
+                        : {}),
+                });
+                return Response.json(paidResult, { headers: { "Cache-Control": "no-store" } });
+            }
             const result = await getStore().admit(body.deviceId, body.entryId, body.inputHash);
             return Response.json(result, { headers: { "Cache-Control": "no-store" } });
         }

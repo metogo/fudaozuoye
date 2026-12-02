@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ComponentProps } from "react";
 import dynamic from "next/dynamic";
 import { readSseResponse } from "@/lib/learning/client-sse";
 import { isOptionalPracticeTurn, turnIdleTimeout } from "@/lib/learning/turn-recovery";
@@ -50,6 +50,32 @@ import { BoardErrorBoundary } from "./board-error-boundary";
 import { LearningChat } from "./learning-chat";
 import { useQuestionEntryReporting } from "./use-question-entry-reporting";
 import { useQuestionAdmission } from "./use-question-admission";
+import { useWechatAccount } from "./use-wechat-account";
+import { WechatEnvGuide } from "./wechat-env-guide";
+import { WechatPaySheet, type PaySheetInitialTab } from "./wechat-pay-sheet";
+import { createOptionalLearningFeature } from "./optional-learning-feature";
+import { resolveSheetCheckBetaEnabled } from "@/lib/browser/sheet-beta";
+import {
+  getNextUntutoredSheetItem,
+  getSheetFocusItems,
+  type SheetCheckSessionState,
+} from "@/lib/browser/sheet-notebook-bridge";
+
+const loadSheetCheckModal = () =>
+  import("./sheet-check-modal").then((module) => ({ default: module.SheetCheckModal }));
+
+const SheetCheckModal = createOptionalLearningFeature<ComponentProps<typeof import("./sheet-check-modal").SheetCheckModal>>(
+  loadSheetCheckModal,
+  "整页批改",
+  <div
+    role="status"
+    aria-label="正在打开整页批改"
+    className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-3 bg-[#f7f4ec]/96 text-[#163a30] backdrop-blur-sm"
+  >
+    <span className="h-6 w-6 animate-spin rounded-full border-2 border-emerald-900/20 border-t-emerald-800" />
+    <span className="text-sm font-semibold">正在打开整页批改…</span>
+  </div>,
+);
 import { STREAMING_FINISH_MS } from "./streaming-indicator";
 import { useOriginalImagePersistence } from "./original-image-persistence";
 import { learningApiUrl } from "@/lib/learning/api-url";
@@ -97,6 +123,13 @@ export function EducationChatApp() {
   const [illustrationAvailability, setIllustrationAvailability] =
     useState<IllustrationAvailability>(fallbackIllustration);
   const [ready, setReady] = useState(false);
+  const [serviceStatus, setServiceStatus] = useState<"loading" | "ready" | "error">("loading");
+  const [serviceError, setServiceError] = useState("");
+  const [holdClassicForFlip, setHoldClassicForFlip] = useState(false);
+  const [vipFlipping, setVipFlipping] = useState(false);
+  const pendingVipFlipRef = useRef(false);
+  const vipFlipTimersRef = useRef<number[]>([]);
+  const mountedRef = useRef(true);
   const [statisticsEnabled, setStatisticsEnabled] = useState(false);
   const [session, setSession] = useState<LearningSession | null>(null);
   const [stateToken, setStateToken] = useState("");
@@ -140,7 +173,153 @@ export function EducationChatApp() {
   const [busy, setBusy] = useState(false);
   const [loadingLabel, setLoadingLabel] = useState("");
   const [notice, setNotice] = useState("");
-  const questionAdmission = useQuestionAdmission(setNotice);
+  const [wechatGuide, setWechatGuide] = useState<{ open: boolean; reason?: string }>({ open: false });
+  const [sheetBetaEnabled, setSheetBetaEnabled] = useState(true);
+  const [sheetCheckOpen, setSheetCheckOpen] = useState(false);
+  const [sheetSession, setSheetSession] = useState<SheetCheckSessionState | null>(null);
+  useEffect(() => {
+    const url = sheetSession?.previewUrl;
+    return () => {
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [sheetSession?.previewUrl]);
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setSheetBetaEnabled(resolveSheetCheckBetaEnabled());
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, []);
+  // Pre-warm the lazy sheet-check chunk only when beta is active so tapping "整页批改" opens instantaneously,
+  // while default production users download zero extra bytes.
+  useEffect(() => {
+    if (!sheetBetaEnabled) return;
+    const timer = window.setTimeout(() => {
+      void loadSheetCheckModal().catch(() => {});
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [sheetBetaEnabled]);
+  const [paySheet, setPaySheet] = useState<{
+    open: boolean;
+    initialTab: PaySheetInitialTab;
+    triggerReason?: string;
+    autoCheckoutSku?: string | null;
+    sessionKey: number;
+  }>({ open: false, initialTab: "plans", sessionKey: 0 });
+
+  const runConsentFetch = useCallback(() => {
+    const init: RequestInit = { method: "POST", credentials: "include" };
+    if (typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function") {
+      init.signal = AbortSignal.timeout(10_000);
+    }
+    fetch(apiUrl("/consent"), init)
+      .then(async (response) => {
+        if (!response.ok) throw new Error("服务暂时无法准备");
+        const data = (await response.json()) as {
+          statisticsEnabled?: boolean;
+          reasoningLevels?: ReasoningAvailability[];
+          illustration?: IllustrationAvailability;
+        };
+        if (!data.reasoningLevels?.length)
+          throw new Error("服务状态暂时无法读取，请点此重试");
+        if (!mountedRef.current) return;
+        setStatisticsEnabled(data.statisticsEnabled !== false);
+        setReasoningLevels(data.reasoningLevels);
+        setIllustrationAvailability(data.illustration ?? fallbackIllustration);
+        const available = data.reasoningLevels.filter((item) => item.available);
+        const nextReady = available.length > 0;
+        setReady(nextReady);
+        setServiceStatus(nextReady ? "ready" : "error");
+        setServiceError(nextReady ? "" : "AI 服务暂不可用，请稍后重试。");
+        setReasoningLevel((current) =>
+          available.some((item) => item.id === current)
+            ? current
+            : (available[0]?.id ?? current),
+        );
+        if (!nextReady)
+          setNotice("AI 服务暂不可用，请稍后刷新重试。");
+      })
+      .catch((error) => {
+        if (!mountedRef.current) return;
+        const msg = messageOf(error);
+        setServiceStatus("error");
+        setServiceError(msg);
+        setNotice(msg);
+      });
+  }, []);
+
+  const retryConsent = useCallback(() => {
+    setNotice("");
+    setServiceStatus("loading");
+    setServiceError("");
+    runConsentFetch();
+  }, [runConsentFetch]);
+
+  const triggerVipUpgradeFlip = useCallback(() => {
+    for (const timer of vipFlipTimersRef.current) window.clearTimeout(timer);
+    vipFlipTimersRef.current = [];
+    setVipFlipping(true);
+    const swapTimer = window.setTimeout(() => {
+      if (!mountedRef.current) return;
+      setHoldClassicForFlip(false);
+    }, 360);
+    const endTimer = window.setTimeout(() => {
+      if (!mountedRef.current) return;
+      setVipFlipping(false);
+    }, 920);
+    vipFlipTimersRef.current.push(swapTimer, endTimer);
+  }, []);
+
+  const openPaySheet = (initialTab: PaySheetInitialTab, triggerReason?: string, autoCheckoutSku?: string | null) => {
+    setPaySheet((current) => ({
+      open: true,
+      initialTab,
+      triggerReason,
+      autoCheckoutSku: autoCheckoutSku ?? null,
+      sessionKey: current.sessionKey + 1,
+    }));
+  };
+
+  const wechatAccount = useWechatAccount("tutoring", {
+    onAuthError: (message) => setNotice(message),
+    onResumeAction: (action) => {
+      if (action === "paywall") openPaySheet("plans");
+      else if (action.startsWith("pay_")) openPaySheet("plans", undefined, action.slice("pay_".length));
+    },
+  });
+
+  const openWechatGuide = (reason?: string) => {
+    wechatAccount.trackFunnel("non_wechat_guide", undefined, { reason: reason || "manual" });
+    setWechatGuide({ open: true, reason });
+  };
+
+  const ensureWechatReadyForNewQuestion = (): boolean => {
+    if (wechatAccount.abVariant !== "pay") return true;
+    if (!wechatAccount.isWechat) {
+      openWechatGuide("请在微信中打开小逗号，即可一键快捷登录并享受 5 题免费体验。");
+      return false;
+    }
+    if (!wechatAccount.authenticated) {
+      wechatAccount.startWechatLogin("none");
+      return false;
+    }
+    return true;
+  };
+
+  const questionAdmission = useQuestionAdmission(setNotice, {
+    abVariant: wechatAccount.abVariant,
+    onEntitlement: (entitlement) => wechatAccount.applyEntitlement(entitlement),
+    onAuthRequired: () => {
+      if (!wechatAccount.isWechat) {
+        openWechatGuide("请在微信中打开页面，一键完成微信快捷登录后开始解题。");
+      } else {
+        wechatAccount.startWechatLogin("none");
+      }
+    },
+    onQuotaExhausted: (message) => {
+      wechatAccount.trackFunnel("quota_hit");
+      openPaySheet("plans", message);
+    },
+  });
   const [retryLabel, setRetryLabel] = useState("");
   const [retryMessageId, setRetryMessageId] = useState<string | null>(null);
   const [pendingRetry, setPendingRetry] = useState<StoredChatRetry | null>(null);
@@ -265,35 +444,13 @@ export function EducationChatApp() {
       }
       setHydrated(true);
     }, 0);
-    fetch(apiUrl("/consent"), { method: "POST", credentials: "include" })
-      .then(async (response) => {
-        if (!response.ok) throw new Error("服务暂时无法准备");
-        const data = (await response.json()) as {
-          statisticsEnabled?: boolean;
-          reasoningLevels?: ReasoningAvailability[];
-          illustration?: IllustrationAvailability;
-        };
-        if (!data.reasoningLevels?.length)
-          throw new Error("推理强度状态暂时无法读取");
-        if (!active) return;
-        setStatisticsEnabled(data.statisticsEnabled !== false);
-        setReasoningLevels(data.reasoningLevels);
-        setIllustrationAvailability(data.illustration ?? fallbackIllustration);
-        const available = data.reasoningLevels.filter((item) => item.available);
-        setReady(available.length > 0);
-        setReasoningLevel((current) =>
-          available.some((item) => item.id === current)
-            ? current
-            : (available[0]?.id ?? current),
-        );
-        if (available.length === 0)
-          setNotice("AI 服务暂不可用，请稍后刷新重试。");
-      })
-      .catch((error) => {
-        if (active) setNotice(messageOf(error));
-      });
+    mountedRef.current = true;
+    runConsentFetch();
     return () => {
       active = false;
+      mountedRef.current = false;
+      for (const timer of vipFlipTimersRef.current) window.clearTimeout(timer);
+      vipFlipTimersRef.current = [];
       for (const request of emphasisRequests) request.abort();
       emphasisRequests.clear();
       window.clearTimeout(hydrationTimer);
@@ -304,7 +461,7 @@ export function EducationChatApp() {
       for (const url of previewUrlsRef.current) URL.revokeObjectURL(url);
       previewUrlsRef.current = [];
     };
-  }, [restoreOriginalImage]);
+  }, [restoreOriginalImage, runConsentFetch]);
 
   useEffect(() => {
     if (!hydrated) return;
@@ -389,8 +546,62 @@ export function EducationChatApp() {
     if (abortRef.current === controller) abortRef.current = null;
   };
 
+  const startTextFromSheet = async (text: string, followupToken?: string | null) => {
+    if (!ensureWechatReadyForNewQuestion()) return false;
+    const ok = await questionAdmission.admit(
+      text,
+      followupToken ? { sheetFollowupToken: followupToken } : undefined,
+    );
+    if (!ok) return false;
+    if (session || messages.length > 0) reset();
+    addMessage(userMessage(text));
+    recordQuestionEntry();
+    void recognizeText(text);
+    return true;
+  };
+
+  const launchNextSheetItem = () => {
+    if (!sheetSession) return;
+    const nextItem = getNextUntutoredSheetItem(sheetSession);
+    if (!nextItem) return;
+    const nextTutored = sheetSession.tutoredItemIds.includes(nextItem.id)
+      ? sheetSession.tutoredItemIds
+      : [...sheetSession.tutoredItemIds, nextItem.id];
+    if (nextItem.requiresDiagram) {
+      setSheetSession({
+        ...sheetSession,
+        tutoredItemIds: nextTutored,
+        activeItemId: nextItem.id,
+      });
+      setNotice(`「第 ${nextItem.number} 题」依赖原卷配图，请拖动裁剪框圈出该题和配图后开始精讲。`);
+      clearRetry();
+      setCropFile({ file: sheetSession.file, replaceProblem: true });
+      return;
+    }
+    const passToken =
+      !wechatAccount.entitlement?.isMember &&
+      sheetSession.followupToken &&
+      !sheetSession.followupUsed
+        ? sheetSession.followupToken
+        : null;
+    void startTextFromSheet(nextItem.questionText, passToken).then((started) => {
+      if (!started) return;
+      setSheetSession((current) =>
+        current
+          ? {
+              ...current,
+              tutoredItemIds: nextTutored,
+              activeItemId: nextItem.id,
+              followupUsed: passToken ? true : current.followupUsed,
+            }
+          : current,
+      );
+    });
+  };
+
   const sendText = async (text: string) => {
     if (!session) {
+      if (!ensureWechatReadyForNewQuestion()) return false;
       if (!(await questionAdmission.admit(text))) return false;
       addMessage(userMessage(text));
       if (messages.length === 0) recordQuestionEntry();
@@ -1107,6 +1318,7 @@ export function EducationChatApp() {
     boardRestoreEpochRef.current += 1;
     sessionStorage.removeItem(SESSION_KEY);
     revokePreviews();
+    if (wechatAccount.abVariant === "pay") void wechatAccount.refresh();
     setSession(null);
     setStateToken("");
     setMessages([]);
@@ -1350,7 +1562,7 @@ export function EducationChatApp() {
         illustrationAvailability={illustrationAvailability}
         statisticsEnabled={statisticsEnabled}
         ready={hydrated && ready}
-        homeMotionPaused={!hydrated || Boolean(cropFile || responseCrop || whiteboardIntent)}
+        homeMotionPaused={!hydrated || Boolean(cropFile || responseCrop || whiteboardIntent || sheetCheckOpen)}
         busy={busy || questionAdmission.admitting}
         loadingLabel={loadingLabel}
         notice={notice}
@@ -1359,6 +1571,7 @@ export function EducationChatApp() {
         reviewProblem={reviewProblem}
         onReasoningLevel={selectReasoningLevel}
         onFile={(file, replaceProblem = false) => {
+          if (!replaceProblem && !session && !ensureWechatReadyForNewQuestion()) return;
           if (!replaceProblem) { setNotice(""); clearRetry(); }
           setCropFile({ file, replaceProblem });
         }}
@@ -1367,7 +1580,53 @@ export function EducationChatApp() {
           clearRetry();
           setResponseCrop({ file, intent });
         }}
-        onWhiteboard={setWhiteboardIntent}
+        onWhiteboard={(intent) => {
+          if (!session && intent === "question" && !ensureWechatReadyForNewQuestion()) return;
+          setWhiteboardIntent(intent);
+        }}
+        onOpenSheetCheck={sheetBetaEnabled ? () => {
+          if (!session && !ensureWechatReadyForNewQuestion()) return;
+          setSheetCheckOpen(true);
+        } : undefined}
+        sheetSessionBanner={
+          sheetBetaEnabled && sheetSession && messages.length > 0
+            ? {
+                activeNumber: sheetSession.activeItemId
+                  ? sheetSession.result.items.find((item) => item.id === sheetSession.activeItemId)?.number
+                  : undefined,
+                remainingCount: getSheetFocusItems(
+                  sheetSession.result.items,
+                  sheetSession.overriddenCorrectIds,
+                ).filter(
+                  (item) =>
+                    !sheetSession.tutoredItemIds.includes(item.id) &&
+                    item.id !== sheetSession.activeItemId,
+                ).length,
+                hasNextItem: Boolean(getNextUntutoredSheetItem(sheetSession)),
+                nextItemNumber: getNextUntutoredSheetItem(sheetSession)?.number,
+                busy: busy || questionAdmission.admitting,
+                onReturnToSheet: () => setSheetCheckOpen(true),
+                onNextItem: launchNextSheetItem,
+              }
+            : null
+        }
+        payAccount={wechatAccount.abVariant === "pay" ? {
+          abVariant: wechatAccount.abVariant,
+          isWechat: wechatAccount.isWechat,
+          loading: wechatAccount.loading,
+          authenticated: wechatAccount.authenticated,
+          displayName: wechatAccount.user?.displayName ?? null,
+          entitlement: wechatAccount.entitlement,
+          onOpenAccount: () => openPaySheet("account"),
+          onOpenPaywall: () => openPaySheet("plans"),
+          onOpenWechatGuide: () => openWechatGuide(),
+          onStartLogin: () => wechatAccount.startWechatLogin("none"),
+        } : undefined}
+        vipTheme={Boolean(wechatAccount.entitlement?.isMember) && !holdClassicForFlip}
+        vipFlipping={vipFlipping}
+        serviceStatus={serviceStatus}
+        serviceError={serviceError}
+        onRetryService={retryConsent}
         onTranscribeStep={async (gateId, blob, signal) => {
           if (!session || session.flow.activeGate?.id !== gateId) throw new Error("当前步骤已变化，请重新填写");
           const form = new FormData();
@@ -1482,6 +1741,79 @@ export function EducationChatApp() {
           onClose={closeIllustration}
           onRegenerate={regenerateIllustration}
         />
+      )}
+      {sheetBetaEnabled && sheetCheckOpen && (
+        <SheetCheckModal
+          reasoningLevel={reasoningLevel}
+          isMember={Boolean(wechatAccount.entitlement?.isMember)}
+          initialSession={sheetSession}
+          onSessionChange={setSheetSession}
+          admitImage={async (file) => {
+            const ok = await questionAdmission.admit(file);
+            return ok ? questionAdmission.ticket() : null;
+          }}
+          onTutorTextQuestion={async (questionText, meta) => {
+            // Await admission + lesson state entry BEFORE unmounting the modal so the screen
+            // transitions directly into the parsing/lesson view without flashing the homepage.
+            const started = await startTextFromSheet(questionText, meta?.followupToken);
+            setSheetCheckOpen(false);
+            return started;
+          }}
+          onTutorDiagramQuestion={(sheetFile, itemNumber) => {
+            setNotice(`「${itemNumber}」依赖原卷配图，请拖动裁剪框圈出该题和配图后开始精讲。`);
+            clearRetry();
+            setCropFile({ file: sheetFile, replaceProblem: Boolean(session || messages.length > 0) });
+            setSheetCheckOpen(false);
+          }}
+          onClose={() => setSheetCheckOpen(false)}
+        />
+      )}
+      {wechatAccount.abVariant === "pay" && (
+        <>
+          <WechatEnvGuide
+            open={wechatGuide.open}
+            reason={wechatGuide.reason}
+            onClose={() => setWechatGuide({ open: false })}
+            onCopyLink={() => wechatAccount.trackFunnel("non_wechat_copy_link")}
+          />
+          <WechatPaySheet
+            key={paySheet.sessionKey}
+            open={paySheet.open}
+            sheetBetaEnabled={sheetBetaEnabled}
+            initialTab={paySheet.initialTab}
+            triggerReason={paySheet.triggerReason}
+            autoCheckoutSku={paySheet.autoCheckoutSku}
+            sourceProduct="tutoring"
+            isWechat={wechatAccount.isWechat}
+            authenticated={wechatAccount.authenticated}
+            user={wechatAccount.user}
+            entitlement={wechatAccount.entitlement}
+            catalog={wechatAccount.catalog}
+            community={wechatAccount.community}
+            onClose={() => {
+              setPaySheet((current) => ({ ...current, open: false, autoCheckoutSku: null }));
+              if (pendingVipFlipRef.current) {
+                pendingVipFlipRef.current = false;
+                triggerVipUpgradeFlip();
+              } else {
+                setHoldClassicForFlip(false);
+              }
+            }}
+            onPaymentSuccess={() => {
+              pendingVipFlipRef.current = true;
+              setHoldClassicForFlip(true);
+            }}
+            onRequireWechatEnv={(reason) => {
+              setPaySheet((current) => ({ ...current, open: false }));
+              openWechatGuide(reason);
+            }}
+            onStartLogin={(action) => wechatAccount.startWechatLogin(action)}
+            onRefreshAccount={() => wechatAccount.refresh()}
+            onLogout={() => wechatAccount.logout()}
+            onTrackFunnel={wechatAccount.trackFunnel}
+            onAutoCheckoutHandled={() => setPaySheet((current) => ({ ...current, autoCheckoutSku: null }))}
+          />
+        </>
       )}
     </>
   );

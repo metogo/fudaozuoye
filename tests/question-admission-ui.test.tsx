@@ -18,6 +18,7 @@ vi.mock("@/lib/browser/question-image-store", () => ({ saveQuestionImage: vi.fn(
 
 beforeEach(() => {
   localStorage.clear(); sessionStorage.clear();
+  sessionStorage.setItem("fdzy-pay-ab-v1", "legacy");
   vi.stubGlobal("crypto", webcrypto);
   vi.stubGlobal("fetch", vi.fn(async (url: string) => url.endsWith("/consent")
     ? Response.json({ reasoningLevels: [{ id: "light", label: "轻度", available: true }] })

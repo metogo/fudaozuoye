@@ -36,7 +36,7 @@ async function readInput(req) {
 function frame(event, value) {
     return 'event: ' + event + '\ndata: ' + JSON.stringify(value) + '\n\n';
 }
-function notebookHandler(key, timeoutMs = 120000, config = process.env, allowedOrigins) {
+function notebookHandler(key, timeoutMs = 120000, config = process.env, allowedOrigins, quotaGate) {
     return async (req, res) => {
         res.setHeader('Cache-Control', 'no-store');
         res.setHeader('Content-Type', 'application/json; charset=utf-8');
@@ -67,10 +67,12 @@ function notebookHandler(key, timeoutMs = 120000, config = process.env, allowedO
             res.once('close', abort);
             try {
                 const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(timeoutMs)]);
-                if (body.model === 'doubao' ? !config.DOUBAO_API_KEY || !config.DOUBAO_MODEL_ID : !key)
+                if (body.model === 'doubao' ? (!config.DOUBAO_API_KEY || !config.DOUBAO_MODEL_ID) && !key : !key)
                     throw new requesty_js_1.ServiceError(503, '当前环境尚未配置所选模型。');
                 stage = 'quota';
-                await (0, quota_js_1.countRequest)(config, body);
+                const handledByGate = quotaGate ? await quotaGate(req, body, signal) : false;
+                if (!handledByGate)
+                    await (0, quota_js_1.countRequest)(config, body);
                 signal.throwIfAborted();
                 if (res.destroyed)
                     return;
@@ -90,7 +92,8 @@ function notebookHandler(key, timeoutMs = 120000, config = process.env, allowedO
                         await (0, node_events_1.once)(res, 'drain', { signal });
                 } : undefined;
                 stage = body.model === 'doubao' ? 'doubao' : 'requesty';
-                const run = repair => body.model === 'doubao' ? (0, doubao_js_1.generateDoubao)(config, body, signal, onDelta, repair) : (0, requesty_js_1.generate)(key, body, signal, onDelta, repair);
+                const doubaoConfig = key && !config.REQUESTY_API_KEY ? { ...config, REQUESTY_API_KEY: key } : config;
+                const run = repair => body.model === 'doubao' ? (0, doubao_js_1.generateDoubao)(doubaoConfig, body, signal, onDelta, repair) : (0, requesty_js_1.generate)(key, body, signal, onDelta, repair);
                 let result;
                 try {
                     result = await run('');
@@ -120,15 +123,17 @@ function notebookHandler(key, timeoutMs = 120000, config = process.env, allowedO
         catch (error) {
             if (res.destroyed)
                 return;
-            if (!(error instanceof requesty_js_1.ServiceError)) {
+            const isServiceErr = error instanceof requesty_js_1.ServiceError || (error instanceof Error && error.name === 'ServiceError' && typeof error.status === 'number');
+            if (!isServiceErr) {
                 console.error('Notebook request failed', { stage, type: error.name, code: error.code,
                     cause: error.cause?.code, region: process.env.VERCEL_REGION });
             }
-            const message = error instanceof requesty_js_1.ServiceError ? error.message : '模型连接中断或超时，原稿已保留。';
+            const message = isServiceErr ? error.message : '模型连接中断或超时，原稿已保留。';
+            const code = isServiceErr && typeof error.code === 'string' ? error.code : undefined;
             if (res.headersSent)
-                res.end(frame('error', { message }));
+                res.end(frame('error', { message, ...(code ? { code } : {}) }));
             else
-                send(error.status || 502, { message });
+                send(error.status || 502, { message, ...(code ? { code } : {}) });
         }
     };
 }

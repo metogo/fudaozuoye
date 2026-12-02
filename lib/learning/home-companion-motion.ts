@@ -3,7 +3,8 @@ export interface HomeCompanionVisit { introduced: boolean }
 
 /** Owns only local animations: no scroll locking, layout changes or model calls. */
 export function animateHomeCompanion(root: HTMLElement, visit: HomeCompanionVisit) {
-  const actor = root.querySelector<HTMLImageElement>(".home-companion__actor img");
+  const actorImg = root.querySelector<HTMLImageElement>(".home-companion__actor img");
+  const actor = root.querySelector<HTMLElement>(".home-companion__figure") ?? actorImg;
   const letters = Array.from(root.querySelectorAll<HTMLElement>(".home-companion__letter"));
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
   let disposed = false;
@@ -127,7 +128,7 @@ export function animateHomeCompanion(root: HTMLElement, visit: HomeCompanionVisi
     pause(); schedule(visit.introduced ? REST_MS : 450);
   }, { threshold: .65 });
   observer?.observe(root);
-  const loaded = actor?.decode ? actor.decode() : Promise.resolve();
+  const loaded = actorImg?.decode ? actorImg.decode() : Promise.resolve();
   loaded.then(() => { if (!disposed) { ready = true; schedule(visit.introduced ? REST_MS : 450); } }).catch(() => revealSpeech());
 
   return () => {

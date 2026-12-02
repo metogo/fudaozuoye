@@ -17,6 +17,7 @@ import { changeSubject, corrected, get, saveQuestion, saveAttempt, remove } from
 import { useNotebook } from './core/useNotebook.js';
 import { useJob } from './core/useJob.js';
 import { generateLesson } from './core/learning.js';
+import { fetchAuthMe, isWechatEnv, resolveNotebookAbVariant, tutorPaywallUrl, wechatLoginUrl } from './core/payAb.js';
 import { questionEntry, newDraft, overlapsQuestion } from './core/draft.js';
 import { missingInput, questionChoices } from './core/message.js';
 import { readingSteps } from './core/solution.js';
@@ -142,7 +143,7 @@ function useBack({
 
   return back;
 }
-function useLessonActions({ job, entry, beforePhoto, d, setBox, write, nav, notice }) {
+function useLessonActions({ job, entry, beforePhoto, d, setBox, write, nav, notice, onPayError, onAfterLesson }) {
   function accept(r, img, manual = false) {
     setBox(r);
     if (d.img === img && (d.q || manual)) {
@@ -169,10 +170,17 @@ function useLessonActions({ job, entry, beforePhoto, d, setBox, write, nav, noti
     job.run('正在解析选区…', (signal, progress, publish) => analyzeDraft(draft, signal, progress, publish), true);
   }
   async function analyzeDraft(draft, signal, progress, publish) {
-    const result = await generateLesson(
-      draft, questionEntry(entry, JSON.stringify([draft.id, draft.img, draft.q, draft.child, draft.model])), signal, progress, publish,
-    );
+    let result;
+    try {
+      result = await generateLesson(
+        draft, questionEntry(entry, JSON.stringify([draft.id, draft.img, draft.q, draft.child, draft.model])), signal, progress, publish,
+      );
+    } catch (err) {
+      if (onPayError && onPayError(err)) return;
+      throw err;
+    }
     if (signal.aborted) return;
+    onAfterLesson?.();
     const { question, select, childWork, teacher, ...lesson } = result;
     const q = draft.q || question;
     const next = { ...draft, q, recognizedText: draft.recognizedText || question,
@@ -419,6 +427,72 @@ function useFlow() {
     },
     [photo],
   );
+  const [payState, setPayState] = useState(() => ({
+    abVariant: resolveNotebookAbVariant(),
+    isWechat: isWechatEnv(),
+    authenticated: false,
+    user: null,
+    entitlement: null,
+  }));
+  const refreshPayState = () => {
+    if (resolveNotebookAbVariant() !== 'pay') return;
+    void fetchAuthMe().then((data) => {
+      if (!data) return;
+      setPayState((prev) => ({
+        ...prev,
+        abVariant: 'pay',
+        authenticated: Boolean(data.authenticated),
+        user: data.authenticated ? (data.user ?? null) : null,
+        entitlement: data.entitlement ?? null,
+      }));
+    });
+  };
+  useEffect(() => {
+    if (payState.abVariant !== 'pay') return;
+    refreshPayState();
+    const onShow = (event) => {
+      if (event.persisted) refreshPayState();
+    };
+    window.addEventListener('pageshow', onShow);
+    return () => window.removeEventListener('pageshow', onShow);
+  }, [payState.abVariant]);
+  function openWechatGuideModal() {
+    const shareUrl = window.location.href;
+    ask({
+      title: '请在微信中打开错题本',
+      text: '点击下方按钮复制当前链接，发送给微信「文件传输助手」并打开，即可一键快捷登录并共享 5 题体验与会员权益。',
+      cancel: '先逛逛',
+      yes: '复制链接',
+      go: () => {
+        void navigator.clipboard?.writeText(shareUrl).catch(() => {});
+        notice('已复制当前链接，请粘贴到微信中打开。');
+      },
+    });
+  }
+  function handlePayError(err) {
+    if (payState.abVariant !== 'pay' || !err?.code) return false;
+    if (err.code === 'WECHAT_AUTH_REQUIRED') {
+      if (payState.isWechat) {
+        window.location.replace(wechatLoginUrl('none'));
+      } else {
+        openWechatGuideModal();
+      }
+      return true;
+    }
+    if (err.code === 'PAY_QUOTA_EXHAUSTED') {
+      ask({
+        title: '5 次免费体验已用完',
+        text: err.message || '开通会员即可无限次使用辅导作业与小逗号错题本，已收录的错题与原稿均已保留。',
+        cancel: '稍后再说',
+        yes: '去开通会员',
+        go: () => {
+          window.location.assign(tutorPaywallUrl());
+        },
+      });
+      return true;
+    }
+    return false;
+  }
   const { accept, generate } = useLessonActions({
     job,
     entry,
@@ -428,6 +502,8 @@ function useFlow() {
     write,
     nav,
     notice,
+    onPayError: handlePayError,
+    onAfterLesson: refreshPayState,
   });
   function afterSave(continuePhoto) {
     if (continuePhoto && photo && d.box) {
@@ -470,6 +546,7 @@ function useFlow() {
     camera, album, selectFile, photo, box, setBox, marks, pick, accept,
     d, write, edit, editField, generate, level, setLevel, save,
     attempt, setAttempt, begin, finish, job, error, notice,
+    payState, openWechatGuideModal,
   };
 }
 export default function App() {
@@ -505,6 +582,8 @@ export default function App() {
             selectSubject={flow.selectSubject}
             record={() => flow.nav('add')}
             error={book.error || error}
+            payState={flow.payState}
+            onGuideWechat={flow.openWechatGuideModal}
           />
         ) : (
           <section

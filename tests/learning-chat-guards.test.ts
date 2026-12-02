@@ -14,7 +14,7 @@ const session: LearningSession = {
 
 describe("对话任务文案与答案来源", () => {
   it("根据会话状态给出准确的输入提示", () => {
-    expect(composerPlaceholder(null, false)).toBe("AI 服务正在准备");
+    expect(composerPlaceholder(null, false)).toBe("正在唤醒小逗号，可先输入题目…");
     expect(composerPlaceholder(null, true)).toBe("输入一道题目…");
     expect(composerPlaceholder(session, true)).toBe("继续问这道题…");
     expect(currentTaskCopy(session, { id: "gate", title: "任务", kind: "understanding" }, false).intent).toContain("核心思路");

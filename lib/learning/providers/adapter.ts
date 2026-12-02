@@ -48,7 +48,7 @@ import { parseQuestionSuggestions, questionSuggestionsPrompt, tutorPrompt, tutor
 import { RequestControllerRegistry } from "./request-controller-registry";
 import { deterministicAnswerMatch, safeAssessmentFeedback } from "./assessment";
 import { transcribeStudentResponse } from "./student-response";
-import { fetchWithTransientRetry } from "./transient-fetch";
+import { fetchWithProviderFailover } from "./fallback-router";
 import { assertBlueprintBatchUnique, buildSession, edgeReason, evidenceCandidates, expansionEvidenceSources, expansionSelectionOptions, isRecoverableReasonGroundingError, NonRepairableValidationError, normalizeBlueprintDetail, parseBoardSuggestion, parseInitialAnalysisSelection, parseProblem, parseTextProblem, pendingChatSession, problemEvidenceSources } from "./provider-validation";
 import { problemRecognitionPrompt, tutorImageInstruction } from "./problem-image-analysis";
 import { generateValidatedSolution, streamValidatedSolution } from "./solution";
@@ -609,10 +609,18 @@ export class LiveProviderAdapter implements ProviderAdapter {
     let timedOut = false;
     const timeout = setTimeout(() => { timedOut = true; controller.abort(); }, timeoutMs);
     try {
-      const response = await fetchWithTransientRetry(this.fetcher, this.config.baseUrl, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${this.config.apiKey}` },
-        body: JSON.stringify(chatToolBody(this.modelId, system, prompt, tool, this.id === "doubao", maxTokens)),
+      const { response } = await fetchWithProviderFailover({
+        providerId: this.id,
+        primaryApiKey: this.config.apiKey,
+        primaryBaseUrl: this.config.baseUrl,
+        primaryModelId: this.modelId,
+        primaryProtocol: this.config.protocol,
+        primaryBody: chatToolBody(this.modelId, system, prompt, tool, this.id === "doubao", maxTokens),
+        system,
+        prompt,
+        tool,
+        maxTokens,
+        fetcher: this.fetcher,
         signal: controller.signal,
       });
       if (!response.ok) throw providerError(`模型请求失败（${response.status}）`, response.status === 429 ? 429 : 502);
@@ -643,12 +651,22 @@ export class LiveProviderAdapter implements ProviderAdapter {
     armTimeout(30_000);
     const totalTimeout = setTimeout(() => { timeoutKind = "total"; controller.abort(); }, 180_000);
     try {
-      const response = await fetchWithTransientRetry(this.fetcher, this.config.baseUrl, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${this.config.apiKey}` },
-        body: JSON.stringify(this.config.protocol === "responses"
-          ? { ...responsesBody(this.modelId, system, prompt, imageDataUrl, maxTokens), stream: true }
-          : { ...chatBody(this.modelId, system, prompt, imageDataUrl, false, this.id === "doubao", maxTokens), stream: true }),
+      const primaryBody: JsonObject = this.config.protocol === "responses"
+        ? { ...responsesBody(this.modelId, system, prompt, imageDataUrl, maxTokens), stream: true }
+        : { ...chatBody(this.modelId, system, prompt, imageDataUrl, false, this.id === "doubao", maxTokens), stream: true };
+      const { response, protocol } = await fetchWithProviderFailover({
+        providerId: this.id,
+        primaryApiKey: this.config.apiKey,
+        primaryBaseUrl: this.config.baseUrl,
+        primaryModelId: this.modelId,
+        primaryProtocol: this.config.protocol,
+        primaryBody,
+        system,
+        prompt,
+        imageDataUrl,
+        stream: true,
+        maxTokens,
+        fetcher: this.fetcher,
         signal: controller.signal,
       });
       if (!response.ok || !response.body) throw providerError(`模型流式请求失败（${response.status}）`, response.status === 429 ? 429 : 502);
@@ -670,10 +688,10 @@ export class LiveProviderAdapter implements ProviderAdapter {
           buffer += decoder.decode(value, { stream: !done });
           const lines = buffer.split(/\r?\n/); buffer = lines.pop() ?? "";
           for (const line of lines) {
-            if (emitProviderDelta(line, this.config.protocol, emitDelta)) { sawTerminalEvent = true; break; }
+            if (emitProviderDelta(line, protocol, emitDelta)) { sawTerminalEvent = true; break; }
           }
           if (done) {
-            if (!sawTerminalEvent && buffer.trim()) sawTerminalEvent = emitProviderDelta(buffer, this.config.protocol, emitDelta);
+            if (!sawTerminalEvent && buffer.trim()) sawTerminalEvent = emitProviderDelta(buffer, protocol, emitDelta);
             break;
           }
         }

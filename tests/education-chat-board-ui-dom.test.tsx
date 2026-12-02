@@ -54,6 +54,7 @@ describe("隐藏板书的恢复路径", () => {
     chat = undefined;
     board = undefined;
     sessionStorage.clear();
+    sessionStorage.setItem("fdzy-pay-ab-v1", "legacy");
     vi.stubGlobal("crypto", { randomUUID: () => "12345678-1234-1234-1234-123456789012" });
     vi.stubGlobal("fetch", vi.fn()
       .mockResolvedValueOnce(response("consent", { reasoningLevels: [{ id: "light", label: "轻度", available: true }], illustration: { available: true } }))

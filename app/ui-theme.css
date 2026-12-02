@@ -44,8 +44,13 @@
     backdrop-filter: blur(16px) saturate(1.15); -webkit-backdrop-filter: blur(16px) saturate(1.15);
   }
   .apple-ui .chat-header > div:first-child { gap: 10px; min-width: 0; }
-  .apple-ui .chat-header .brand-mark { width: 42px; height: 42px; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
-  .apple-ui .comma-companion { display: inline-grid; width: 38px; height: 38px; flex-shrink: 0; align-items: center; justify-items: center; isolation: isolate; pointer-events: none; }
+  .apple-ui .lesson-chat-shell .chat-header > div:first-child { gap: 6px; }
+  .apple-ui .chat-header .brand-mark { width: 30px; height: 30px; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+  .apple-ui .comma-companion { position: relative; display: inline-grid; width: 38px; height: 38px; flex-shrink: 0; align-items: center; justify-items: center; isolation: isolate; pointer-events: none; overflow: visible; }
+  .apple-ui .comma-vip-crown { position: absolute; pointer-events: none; z-index: 2; filter: drop-shadow(0 2px 2.5px rgba(20, 30, 62, 0.24)); transform-origin: 50% 85%; }
+  .apple-ui .comma-vip-crown--sm { width: 48%; height: auto; left: 32%; top: -13%; transform: rotate(9deg); }
+  .apple-ui .comma-vip-crown--lg { width: 40%; height: auto; left: 35%; top: -11%; transform: rotate(9deg); }
+  .apple-ui .home-companion--vip .home-companion__speech { padding-bottom: 20px; }
   .apple-ui .comma-companion__pose { grid-area: 1 / 1; display: block; width: 100%; height: 100%; object-fit: contain; opacity: 0; transition: opacity .16s ease; user-select: none; }
   .apple-ui .comma-companion[data-state="idle"] .comma-companion__pose--idle,
   .apple-ui .comma-companion[data-state="thinking"] .comma-companion__pose--thinking,
@@ -97,32 +102,185 @@
   .apple-ui .chat-milestone > span { width: 26px; height: 26px; background: #edf4ef; border: 0; color: var(--ui-accent); }
   .apple-ui .chat-milestone .rich-learning-text { font-size: 12px; line-height: 1.6; }
   .apple-ui .copyable-learning-text__copy { color: #6c7d73; }
-  .apple-ui .lesson-chat-shell .chat-gate { border-top: 1px solid var(--line); padding-top: 16px; }
-  .apple-ui .lesson-chat-shell .chat-gate > div:first-child { gap: 10px; margin: 0 0 10px; }
-  .apple-ui .lesson-chat-shell .chat-gate > div:first-child > .chat-gate__avatar { background: var(--ui-accent); width: 24px; height: 24px; margin-top: 2px; box-shadow: inset 2px 3px 5px #4cbca56b, inset 0 0 0 1px #ffffff47; }
-  .apple-ui .lesson-chat-shell .chat-gate > div:first-child p { color: var(--ui-accent-text); font-size: 14px; letter-spacing: .02em; }
-  .apple-ui .lesson-chat-shell .chat-gate h2 { font-size: 19px; line-height: 1.5; font-weight: 600; margin-top: 4px; }
-  .apple-ui .chat-gate[data-gate-kind="understanding"] > div:first-child > div { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; }
-  .apple-ui .chat-gate[data-gate-kind="understanding"] h2 { margin: 0; font-size: 16px; }
+  .apple-ui .lesson-chat-shell .chat-gate {
+    position: relative;
+    overflow: hidden;
+    margin-top: 8px;
+    padding: 18px 16px 12px;
+    border: 1px solid #e2ebe6;
+    border-radius: 22px;
+    background: linear-gradient(180deg, #ffffff 0%, #f7fbf9 100%);
+    box-shadow: 0 1px 2px rgba(0, 75, 58, .03), 0 12px 28px -16px rgba(0, 75, 58, .16);
+  }
+  .apple-ui .lesson-chat-shell .chat-gate:not(.next-turn-placeholder)::before {
+    display: block;
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 20px;
+    width: 32px;
+    height: 3px;
+    border-radius: 0 0 3px 3px;
+    background: #006951;
+  }
+  .apple-ui .lesson-chat-shell .chat-gate > div:first-child {
+    align-items: center;
+    gap: 10px;
+    margin: 0 0 14px;
+  }
+  .apple-ui .lesson-chat-shell .chat-gate > div:first-child > .chat-gate__avatar {
+    display: none;
+  }
+  .apple-ui .lesson-chat-shell .chat-gate:not(.next-turn-placeholder) > div:first-child > div {
+    display: flex;
+    flex-direction: row-reverse;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    width: 100%;
+    min-width: 0;
+  }
+  .apple-ui .lesson-chat-shell .chat-gate:not(.next-turn-placeholder) > div:first-child p {
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 9px;
+    border-radius: 999px;
+    background: #eaf4ef;
+    color: #005b49;
+    font-size: 10.5px;
+    font-weight: 650;
+    letter-spacing: .04em;
+    line-height: 1.3;
+  }
+  .apple-ui .lesson-chat-shell .chat-gate:not(.next-turn-placeholder) > div:first-child p::before {
+    content: "";
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: #006951;
+    flex-shrink: 0;
+  }
+  .apple-ui .lesson-chat-shell .chat-gate h2 {
+    min-width: 0;
+    margin: 0;
+    font-size: 16px;
+    line-height: 1.4;
+    font-weight: 650;
+    letter-spacing: -.01em;
+    color: #16231e;
+  }
+  .apple-ui .lesson-chat-shell .chat-gate.next-turn-placeholder > div:first-child p {
+    color: #005b49;
+    font-size: 11px;
+    letter-spacing: .06em;
+  }
   .apple-ui .chat-gate__body:has(> .chat-gate__options) {
-    padding: 12px 12px 14px; margin-inline: -8px; border: 1px solid #e5e5e8; border-radius: 28px;
-    background: var(--ui-tray); box-shadow: var(--ui-tray-shadow);
+    padding: 0;
+    margin-inline: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
   }
-  .apple-ui .lesson-chat-shell .chat-gate__options { gap: 10px; }
-  .apple-ui .lesson-chat-shell .chat-gate__options > button,
+  .apple-ui .lesson-chat-shell .chat-gate__options { gap: 10px 0; }
+  .apple-ui .lesson-chat-shell .chat-gate__options > button {
+    min-width: 0;
+    min-height: 44px;
+    padding: 8px 6px;
+    border-radius: 14px;
+    border: 1px solid #dde8e2;
+    background: #ffffff;
+    box-shadow: 0 1px 2px rgba(0, 75, 58, .03);
+    color: #1f3c31;
+    font-size: 13px;
+    font-weight: 550;
+    text-decoration: none;
+    gap: 5px;
+    white-space: nowrap;
+  }
+  .apple-ui .lesson-chat-shell .chat-gate__options > button[data-emphasis="secondary"]:not(.col-span-2):has(+ button[data-emphasis="secondary"]:not(.col-span-2)) {
+    border-radius: 14px 0 0 14px;
+    border-right: 0;
+  }
+  .apple-ui .lesson-chat-shell .chat-gate__options > button[data-emphasis="secondary"]:not(.col-span-2) + button[data-emphasis="secondary"]:not(.col-span-2) {
+    border-radius: 0 14px 14px 0;
+    border-left: 1px solid #e6efe9;
+  }
+  .apple-ui .lesson-chat-shell .chat-gate__options > button[data-emphasis="primary"] {
+    position: relative;
+    background: linear-gradient(180deg, #0b7b61 0%, #006951 100%);
+    color: #ffffff;
+    border-color: #00624c;
+    border-radius: 14px;
+    min-height: 48px;
+    padding-inline: 38px;
+    font-size: 15px;
+    font-weight: 600;
+    letter-spacing: .02em;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .22), 0 8px 18px -8px rgba(0, 105, 81, .45);
+  }
+  .apple-ui .lesson-chat-shell .chat-gate__options > button[data-emphasis="quiet"] {
+    min-height: 36px;
+    border-color: transparent;
+    background: transparent;
+    box-shadow: none;
+    color: #5b7268;
+    font-size: 13px;
+    font-weight: 500;
+  }
+  .apple-ui .gate-action-icon { width: 15px; height: 15px; flex-shrink: 0; color: #0f765d; }
+  .apple-ui .chat-gate__options > button[data-emphasis="primary"] .gate-action-icon { color: currentColor; }
+  .apple-ui .gate-action-arrow { position: absolute; right: 16px; top: 50%; transform: translateY(-50%); width: 17px; height: 17px; flex-shrink: 0; opacity: .9; }
+  .apple-ui .lesson-chat-shell .chat-gate__helpers {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    border-top: 1px solid #eaf1ed;
+    margin-top: 10px;
+    padding: 8px 0 0;
+    gap: 2px 16px;
+  }
   .apple-ui .lesson-chat-shell .chat-gate__helpers > button {
-    min-width: 0; min-height: 50px; padding: 10px 12px; border-radius: 999px; border: 1.5px solid #ffffff;
-    background: var(--ui-control); box-shadow: var(--ui-control-shadow); color: var(--ui-accent-text); font-size: 14px; font-weight: 550;
-    text-decoration: none; gap: 8px;
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: auto;
+    min-width: 0;
+    min-height: 34px;
+    padding: 5px 10px;
+    border-radius: 9px;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+    color: #5b7268;
+    font-size: 12px;
+    font-weight: 500;
+    gap: 5px;
+    text-decoration: none;
   }
-  .apple-ui .lesson-chat-shell .chat-gate__options > button[data-emphasis="primary"] { position: relative; background: var(--ui-accent); color: white; border-color: #529c89; min-height: 48px; padding-inline: 40px; font-size: 16px; letter-spacing: .035em; box-shadow: var(--ui-primary-shadow); }
-  .apple-ui .gate-action-icon { width: 21px; height: 21px; flex-shrink: 0; }
-  .apple-ui .gate-action-arrow { position: absolute; right: 19px; top: 50%; transform: translateY(-50%); width: 21px; height: 21px; flex-shrink: 0; }
-  .apple-ui .lesson-chat-shell .chat-gate__helpers { border: 0; margin-top: 12px; padding: 0; gap: 8px; }
-  .apple-ui .lesson-chat-shell .chat-gate__helpers > button { display: flex; width: 100%; min-height: 42px; }
-  .apple-ui .chat-gate__body > p { font-size: 14px; color: var(--muted); line-height: 1.7; }
-  .apple-ui .learning-prompt { border-color: var(--line); background: #f5f8f6; border-radius: 22px; }
-  .apple-ui .learning-prompt > p { font-size: 12px; }
+  .apple-ui .lesson-chat-shell .chat-gate__helpers > button + button::before {
+    content: "·";
+    position: absolute;
+    left: -10px;
+    top: 50%;
+    transform: translateY(-50%);
+    color: #c7d6ce;
+    font-size: 13px;
+    pointer-events: none;
+  }
+  .apple-ui .lesson-chat-shell .chat-gate__helpers > button .gate-action-icon {
+    width: 14px;
+    height: 14px;
+    opacity: .78;
+    color: currentColor;
+  }
+  .apple-ui .chat-gate__body > p { font-size: 13.5px; color: var(--muted); line-height: 1.7; }
+  .apple-ui .learning-prompt { border-color: #e2ebe6; background: #ffffff; border-radius: 14px; box-shadow: 0 1px 2px rgba(0, 75, 58, .03); }
+  .apple-ui .learning-prompt > p { font-size: 10.5px; color: #005b49; letter-spacing: .08em; }
   .apple-ui .step-blank { padding: 20px; background: white; border: 1px solid var(--line); border-radius: 24px; box-shadow: 0 5px 20px #20392c06; }
   .apple-ui .step-blank__sentence { line-height: 2.3; }
   .apple-ui .step-blank__slot { color: var(--ui-accent); background: var(--ui-tint); border-color: #6ea38d; border-radius: 12px; padding: 4px 16px; }
@@ -181,9 +339,23 @@
   .apple-ui :is(.completion-panel, .recognition-review) button { min-height: 48px; border-radius: 999px; font-size: 14px; }
   .apple-ui .completion-panel > div > button:first-child, .apple-ui .recognition-review > button, .apple-ui .recognition-review [aria-pressed="true"] { background: var(--ui-accent); color: white; box-shadow: var(--ui-primary-shadow); }
   .apple-ui .completion-panel > div > button:not(:first-child) { color: #52665a; border-color: var(--line); }
-  .apple-ui .completion-panel > div > button:not(:first-child),
+  .apple-ui .completion-panel > div > button:not(:first-child) {
+    background: var(--ui-control); border: 1px solid white; box-shadow: var(--ui-control-shadow); border-radius: 24px; color: var(--ui-accent-text);
+  }
   .apple-ui [aria-label="答案选项"] > button,
-  .apple-ui .chat-gate__body > button { background: var(--ui-control); border: 1px solid white; box-shadow: var(--ui-control-shadow); border-radius: 24px; color: var(--ui-accent-text); }
+  .apple-ui .chat-gate__body > button {
+    background: #ffffff;
+    border: 1px solid #dde8e2;
+    box-shadow: 0 1px 2px rgba(0, 75, 58, .03);
+    border-radius: 13px;
+    color: #1f3c31;
+  }
+  .apple-ui [aria-label="答案选项"] > button > span:first-child {
+    border: 0;
+    border-radius: 8px;
+    background: #eaf4ef;
+    color: #005b49;
+  }
   .apple-ui .recognition-review textarea { font-size: 16px; border-color: #b4cdbf; }
   .apple-ui .recognition-review label { font-size: 13px; }
   .apple-ui .recognition-review > div { border-color: var(--line); }
@@ -265,9 +437,13 @@
   .apple-ui .conversation-export-help { font-size: 13px; }
   .apple-ui .conversation-export-preview .conversation-document { border-radius: 6px; box-shadow: 0 4px 20px #163a2510; }
   @media (hover: hover) {
-    .apple-ui .chat-header-actions button:hover, .apple-ui .home-secondary-action:hover, .apple-ui .chat-gate__helpers > button:hover { background: #ffffffd9; }
-    .apple-ui .lesson-chat-shell .chat-gate__options > button:not(:disabled):hover { filter: none; }
-    .apple-ui .home-camera-action:hover, .apple-ui .chat-gate__options > button[data-emphasis="primary"]:hover { background: #007158; filter: none; }
+    .apple-ui .chat-header-actions button:hover, .apple-ui .home-secondary-action:hover { background: #ffffffd9; }
+    .apple-ui .lesson-chat-shell .chat-gate__options > button:not(:disabled):not([data-emphasis="primary"]):not([data-emphasis="quiet"]):hover,
+    .apple-ui [aria-label="答案选项"] > button:hover,
+    .apple-ui .chat-gate__body > button:hover { background: #f2f8f5; border-color: #c5dad0; color: #005b49; filter: none; }
+    .apple-ui .lesson-chat-shell .chat-gate__helpers > button:hover { background: #edf5f1; color: #005b49; }
+    .apple-ui .home-camera-action:hover { background: #007158; filter: none; }
+    .apple-ui .chat-gate__options > button[data-emphasis="primary"]:hover { background: linear-gradient(180deg, #0d8569 0%, #007158 100%); filter: none; }
   }
   .apple-ui .home-camera-action:active,
   .apple-ui .chat-gate__options > button[data-emphasis="primary"]:active,
@@ -285,13 +461,14 @@
   @media (max-width: 360px) {
     .apple-ui .chat-header { margin-inline: 10px; padding: 5px; }
     .apple-ui .chat-header > div:first-child { gap: 6px; }
-    .apple-ui .chat-header .brand-mark { width: 34px; height: 34px; }
+    .apple-ui .chat-header .brand-mark { width: 28px; height: 28px; }
     .apple-ui .chat-header > div > span:last-child:not(.brand-mark) { font-size: 11px; }
     .apple-ui .chat-header-actions button { padding-inline: 8px; font-size: 12px; }
     .apple-ui .chat-header-actions { padding-inline: 0; }
     .apple-ui .lesson-chat-shell .chat-scroll { padding-inline: 20px; }
+    .apple-ui .lesson-chat-shell .chat-gate { padding: 15px 13px 13px; border-radius: 20px; }
     .apple-ui .lesson-chat-shell .chat-gate__options > button { padding-inline: 8px; gap: 5px; font-size: 13px; }
-    .apple-ui .gate-action-icon { width: 18px; height: 18px; }
+    .apple-ui .gate-action-icon { width: 15px; height: 15px; }
     .apple-ui .step-blank { padding: 16px; }
     .apple-ui .lesson-chat-shell .chat-composer { padding-inline: 10px; }
     .apple-ui .handwriting-tools { border-radius: 22px; justify-content: center; gap: 4px; }

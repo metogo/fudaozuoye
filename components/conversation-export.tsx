@@ -2,7 +2,7 @@
 
 /* eslint-disable @next/next/no-img-element */
 import { useUiText } from "./ui-language";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { ChatMessage, LearningSession } from "@/lib/learning/types";
 import { conversationExportSnapshot, exportTimestamp, localExportImage, type ConversationExportSnapshot } from "@/lib/learning/conversation-export";
@@ -48,9 +48,17 @@ export function ConversationExport({ messages, session, onClose }: { messages: C
   const [ready, setReady] = useState(false);
   const [notice, setNotice] = useState("");
   const titleRef = useRef<string | null>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const dialog = dialogRef.current;
-    dialog?.showModal();
+    const opener = document.activeElement;
+    if (dialog && !dialog.open) dialog.showModal();
+    dialog?.focus({ preventScroll: true });
+    return () => {
+      if (dialog?.open) dialog.close();
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true });
+    };
+  }, []);
+  useEffect(() => {
     let active = true;
     const restoreTitle = () => {
       if (titleRef.current !== null) { document.title = titleRef.current; titleRef.current = null; }
@@ -64,8 +72,12 @@ export function ConversationExport({ messages, session, onClose }: { messages: C
       catch { if (active) setNotice("部分本地图片已失效，PDF 会保留其位置与说明；文字内容不受影响。"); }
     })]);
     void Promise.race([prepare, timeout]).then(() => { if (active) setReady(true); }).catch((error: Error) => { if (active) setNotice(error.message); }).finally(() => clearTimeout(timer));
-    return () => { active = false; clearTimeout(timer); dialog?.close(); restoreTitle(); window.removeEventListener("afterprint", restoreTitle); };
+    return () => { active = false; clearTimeout(timer); restoreTitle(); window.removeEventListener("afterprint", restoreTitle); };
   }, []);
+  const close = () => {
+    if (dialogRef.current?.open) dialogRef.current.close();
+    onClose();
+  };
   const print = () => {
     if (!ready) return;
     if (typeof window.print !== "function") { setNotice("当前浏览器不支持打印，请用 Chrome、Edge 或 Safari 打开后导出。"); return; }
@@ -75,8 +87,8 @@ export function ConversationExport({ messages, session, onClose }: { messages: C
     catch { setNotice("未能打开保存窗口，请使用浏览器菜单中的“打印”，并选择保存为 PDF。"); }
   };
   return createPortal(<div className="conversation-export-root">
-    <dialog ref={dialogRef} className="conversation-export-dialog" aria-labelledby="conversation-export-title" onCancel={(event) => { event.preventDefault(); onClose(); }}>
-      <header className="conversation-export-toolbar"><div><p>{t("本地保存 · 无需上传")}</p><h2 id="conversation-export-title">{t("导出对话 PDF")}</h2></div><button type="button" onClick={onClose} aria-label={t("关闭导出预览")} className="conversation-export-close"><CloseIcon className="h-5 w-5"/></button></header>
+    <dialog ref={dialogRef} tabIndex={-1} className="conversation-export-dialog" aria-labelledby="conversation-export-title" onCancel={(event) => { event.preventDefault(); close(); }}>
+      <header className="conversation-export-toolbar"><div><p>{t("本地保存 · 无需上传")}</p><h2 id="conversation-export-title">{t("导出对话 PDF")}</h2></div><button type="button" onClick={close} aria-label={t("关闭导出预览")} className="conversation-export-close"><CloseIcon className="h-5 w-5"/></button></header>
       <div className="conversation-export-help"><InfoIcon className="h-4 w-4"/><p>{t("点击保存后，在打印窗口选择“另存为 PDF”。建议 A4 纵向；关闭浏览器页眉和页脚。")}</p></div>
       <div ref={contentRef} className="conversation-export-preview"><ConversationDocument snapshot={snapshot}/></div>
       <footer className="conversation-export-actions">{notice && <p role="status">{t(notice)}</p>}<button type="button" onClick={print} disabled={!ready}><DownloadIcon className="h-4 w-4"/>{ready ? t("保存为 PDF") : t("正在准备图片与公式…")}</button></footer>

@@ -9,6 +9,7 @@ exports.authorizeQuestionEntry = authorizeQuestionEntry;
 const node_crypto_1 = require("node:crypto");
 const errors_1 = require("./errors");
 const question_statistics_1 = require("./question-statistics");
+const quota_bridge_1 = require("./wechat/quota-bridge");
 exports.DAILY_QUESTION_LIMIT = 30;
 exports.DAILY_QUESTION_MESSAGE = "今天已经开启了 30 道题。先把学过的题消化一下吧，明天北京时间 0 点后，小逗号继续陪你学。当前题目仍可继续追问和查看讲解。";
 const DAY_MS = 86_400_000;
@@ -137,8 +138,14 @@ function createQuestionQuotaStore(db) {
 }
 function questionQuotaStore() { return createQuestionQuotaStore((0, question_statistics_1.statisticsDatabase)()); }
 async function authorizeQuestionEntry(form, stage, value) {
+    const rawTicket = form.get("entryTicket");
+    const hash = questionHash(value);
+    if ((0, quota_bridge_1.isPaidEntryTicket)(rawTicket)) {
+        (0, quota_bridge_1.verifyPaidEntryTicket)(rawTicket, stage, hash);
+        return;
+    }
     try {
-        await questionQuotaStore().authorize(form.get("entryTicket"), stage, questionHash(value));
+        await questionQuotaStore().authorize(rawTicket, stage, hash);
     }
     catch (error) {
         if (error instanceof errors_1.ServiceError)

@@ -2,8 +2,8 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.requestModelText = requestModelText;
 const errors_1 = require("../errors");
+const fallback_router_1 = require("./fallback-router");
 const model_support_1 = require("./model-support");
-const transient_fetch_1 = require("./transient-fetch");
 async function requestModelText(context, system, prompt, imageDataUrl, jsonMode = false, timeoutMs = 60_000, externalSignal, maxTokens = 3000, onDelta) {
     const instructions = jsonMode ? `${system}\n${jsonMathInstruction}` : system;
     const controller = new AbortController();
@@ -16,20 +16,34 @@ async function requestModelText(context, system, prompt, imageDataUrl, jsonMode 
     let timedOut = false;
     const timeout = setTimeout(() => { timedOut = true; controller.abort(); }, timeoutMs);
     try {
-        const response = await (0, transient_fetch_1.fetchWithTransientRetry)(context.fetcher, context.config.baseUrl, {
-            method: "POST",
-            headers: { "Content-Type": "application/json", Authorization: `Bearer ${context.config.apiKey}` },
-            body: JSON.stringify({ ...(context.config.protocol === "responses"
-                    ? (0, model_support_1.responsesBody)(context.config.modelId, instructions, prompt, imageDataUrl, maxTokens)
-                    : (0, model_support_1.chatBody)(context.config.modelId, instructions, prompt, imageDataUrl, jsonMode, context.config.id === "doubao", maxTokens)), ...(onDelta ? { stream: true } : {}) }),
+        const primaryBody = {
+            ...(context.config.protocol === "responses"
+                ? (0, model_support_1.responsesBody)(context.config.modelId, instructions, prompt, imageDataUrl, maxTokens)
+                : (0, model_support_1.chatBody)(context.config.modelId, instructions, prompt, imageDataUrl, jsonMode, context.config.id === "doubao", maxTokens)),
+            ...(onDelta ? { stream: true } : {}),
+        };
+        const { response, protocol } = await (0, fallback_router_1.fetchWithProviderFailover)({
+            providerId: context.config.id,
+            primaryApiKey: context.config.apiKey,
+            primaryBaseUrl: context.config.baseUrl,
+            primaryModelId: context.config.modelId,
+            primaryProtocol: context.config.protocol,
+            primaryBody,
+            system: instructions,
+            prompt,
+            imageDataUrl,
+            jsonMode,
+            stream: Boolean(onDelta),
+            maxTokens,
+            fetcher: context.fetcher,
             signal: controller.signal,
         });
         if (!response.ok)
             throw (0, errors_1.providerError)(`模型请求失败（${response.status}）`, response.status === 429 ? 429 : 502);
         if (onDelta)
-            return await readTextStream(response, context.config.protocol, onDelta);
+            return await readTextStream(response, protocol, onDelta);
         const payload = await response.json();
-        return (0, model_support_1.extractText)(payload, context.config.protocol);
+        return (0, model_support_1.extractText)(payload, protocol);
     }
     catch (error) {
         if (error instanceof DOMException && error.name === "AbortError" && timedOut)

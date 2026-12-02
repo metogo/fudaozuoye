@@ -4,7 +4,8 @@ exports.animateHomeCompanion = animateHomeCompanion;
 const REST_MS = 18_000;
 /** Owns only local animations: no scroll locking, layout changes or model calls. */
 function animateHomeCompanion(root, visit) {
-    const actor = root.querySelector(".home-companion__actor img");
+    const actorImg = root.querySelector(".home-companion__actor img");
+    const actor = root.querySelector(".home-companion__figure") ?? actorImg;
     const letters = Array.from(root.querySelectorAll(".home-companion__letter"));
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
     let disposed = false;
@@ -154,7 +155,7 @@ function animateHomeCompanion(root, visit) {
         schedule(visit.introduced ? REST_MS : 450);
     }, { threshold: .65 });
     observer?.observe(root);
-    const loaded = actor?.decode ? actor.decode() : Promise.resolve();
+    const loaded = actorImg?.decode ? actorImg.decode() : Promise.resolve();
     loaded.then(() => { if (!disposed) {
         ready = true;
         schedule(visit.introduced ? REST_MS : 450);

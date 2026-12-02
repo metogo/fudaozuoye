@@ -1,6 +1,7 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.isNotebookRequest = isNotebookRequest;
+exports.isDevLanOrigin = isDevLanOrigin;
 exports.assertSameOrigin = assertSameOrigin;
 exports.assertContentLength = assertContentLength;
 exports.assertRateLimit = assertRateLimit;
@@ -17,6 +18,11 @@ function isNotebookRequest(request) {
     return notebookOrigins.has(request.headers.get("origin") ?? "") && request.method === "POST"
         && notebookPaths.has(new URL(request.url).pathname.replace(/^\/api(?=\/)/, ""));
 }
+function isDevLanOrigin(origin) {
+    if (process.env.NODE_ENV !== "development" || !origin)
+        return false;
+    return /^http:\/\/(localhost|127\.0\.0\.1|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3})(:\d+)?$/.test(origin);
+}
 function assertSameOrigin(request) {
     const origin = request.headers.get("origin");
     if (!origin) {
@@ -25,7 +31,7 @@ function assertSameOrigin(request) {
         return;
     }
     const url = new URL(request.url);
-    if (origin === process.env.PUBLIC_APP_ORIGIN?.trim() || origin === "https://fudaozuoye.com" || new URL(origin).host === url.host)
+    if (origin === process.env.PUBLIC_APP_ORIGIN?.trim() || origin === "https://fudaozuoye.com" || new URL(origin).host === url.host || isDevLanOrigin(origin))
         return;
     if (isNotebookRequest(request))
         return;

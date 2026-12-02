@@ -1,6 +1,10 @@
 import { instructions, parseLesson, parseModelObject, readCompletion, ServiceError } from './requesty.js';
 
 const endpoint = 'https://ark.cn-beijing.volces.com/api/v3/chat/completions';
+const requestyEndpoint = 'https://router.requesty.ai/v1/chat/completions';
+const requestyVisionFallbacks = ['google/gemini-4-hydrogen', 'openai/gpt-5.6-sol', 'anthropic/claude-sonnet-5-5'];
+const requestyTextFallbacks = [...requestyVisionFallbacks, 'deepseek/deepseek-v4-pro-0813'];
+let doubaoCircuitUntil = 0;
 const photoInstructions = [
   '图片是家长选取的作业区域。优先采用人工核对的题干。独立辨认选项中的平行、垂直、包含、相交，符号不清时指出具体位置。',
   '按题面求解。在讲解 JSON 的最后附 question（完整题干、全部选项、可核对的配图条件）、childWork（确能辨认的学生作答或空串）和 teacher（明确标注的参考答案或空串）。每个选项另起一行。不得把手写作答当成题设。',
@@ -29,22 +33,79 @@ export function validateDoubaoInput(body) {
 export async function generateDoubao(config, body, signal, onDelta, repair = '') {
   const { q, child, image } = body;
   const ink = body.task === 'ink';
-  if (!config?.DOUBAO_API_KEY || !config.DOUBAO_MODEL_ID) throw new ServiceError(503, '错题本尚未配置豆包。');
+  const requestyKey = config?.REQUESTY_API_KEY?.trim?.() || '';
+  const hasDoubao = Boolean(config?.DOUBAO_API_KEY && config?.DOUBAO_MODEL_ID);
+  if (!hasDoubao && !requestyKey) throw new ServiceError(503, '错题本尚未配置豆包。');
   const prompt = JSON.stringify({ 题目: q, 孩子原作答: child });
   const system = ink ? inkInstructions : [instructions, image ? photoInstructions : ''].join('\n');
   const content = image ? [{ type: 'image_url', image_url: { url: image } }, { type: 'text', text: prompt }] : prompt;
-  const model = config.DOUBAO_MODEL_ID;
-  const init = {
-    method: 'POST', redirect: 'error', signal,
-    headers: { Authorization: 'Bearer ' + config.DOUBAO_API_KEY, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ model, messages: [{ role: 'system', content: system + repair }, { role: 'user', content }],
-      stream: true, response_format: { type: 'json_object' }, thinking: { type: 'disabled' }, max_tokens: 6000 })
-  };
-  const response = await connect(init);
-  if (!response.ok) throw new ServiceError(response.status === 429 ? 429 : 502, '豆包暂时无法完成这次请求，请重试。');
-  const { content: raw, returnedModel } = await readCompletion(response, model, onDelta, model.startsWith('ep-'));
+  const model = config.DOUBAO_MODEL_ID || 'doubao';
+  let response = null;
+  let activeProvider = 'doubao';
+  let activeModel = model;
+
+  const canSkipDoubao = Boolean(requestyKey) && (!hasDoubao || doubaoCircuitUntil > Date.now());
+  if (!canSkipDoubao && hasDoubao) {
+    const init = {
+      method: 'POST', redirect: 'error', signal,
+      headers: { Authorization: 'Bearer ' + config.DOUBAO_API_KEY, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model, messages: [{ role: 'system', content: system + repair }, { role: 'user', content }],
+        stream: true, response_format: { type: 'json_object' }, thinking: { type: 'disabled' }, max_tokens: 6000 })
+    };
+    try {
+      const primaryRes = await connect(init);
+      if (primaryRes.ok) {
+        doubaoCircuitUntil = 0;
+        response = primaryRes;
+      } else if (requestyKey && (primaryRes.status === 401 || primaryRes.status === 402 || primaryRes.status === 403 || primaryRes.status === 429 || primaryRes.status >= 500)) {
+        if (primaryRes.status === 401 || primaryRes.status === 402 || primaryRes.status === 403) {
+          doubaoCircuitUntil = Date.now() + 5 * 60_000;
+        }
+        void primaryRes.body?.cancel?.().catch(() => {});
+      } else {
+        response = primaryRes;
+      }
+    } catch (error) {
+      if (!requestyKey || signal?.aborted) throw error;
+    }
+  }
+
+  if (!response && requestyKey) {
+    const candidates = image ? requestyVisionFallbacks : requestyTextFallbacks;
+    for (const fallbackModel of candidates) {
+      if (signal?.aborted) break;
+      const useJson = !fallbackModel.startsWith('anthropic/');
+      try {
+        const fbRes = await fetch(requestyEndpoint, {
+          method: 'POST', redirect: 'error', signal,
+          headers: { Authorization: 'Bearer ' + requestyKey, 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            model: fallbackModel,
+            messages: [{ role: 'system', content: system + repair }, { role: 'user', content }],
+            stream: true,
+            ...(useJson ? { response_format: { type: 'json_object' } } : {}),
+            ...(fallbackModel.startsWith('deepseek/') ? { reasoning_effort: 'low' } : {}),
+            max_tokens: 6000,
+          }),
+        });
+        if (fbRes.ok) {
+          response = fbRes;
+          activeProvider = 'requesty';
+          activeModel = fallbackModel;
+          console.warn(JSON.stringify({ event: 'notebook_doubao_failover', to: fallbackModel, hasImage: Boolean(image) }));
+          break;
+        }
+        void fbRes.body?.cancel?.().catch(() => {});
+      } catch (error) {
+        if (signal?.aborted) throw error;
+      }
+    }
+  }
+
+  if (!response || !response.ok) throw new ServiceError(response?.status === 429 ? 429 : 502, '豆包暂时无法完成这次请求，请重试。');
+  const { content: raw, returnedModel } = await readCompletion(response, activeModel, onDelta, activeProvider === 'doubao' && activeModel.startsWith('ep-'));
   const result = parseModelObject(raw);
-  const source = { provider: 'doubao', modelId: returnedModel };
+  const source = { provider: activeProvider, modelId: returnedModel };
   if (ink) {
     if (result.missing || !result.transcript?.trim()) throw new ServiceError(422,'请保留原稿，当前手写布局无法完整转为文字。');
     return { lesson: { ...source, transcript: result.transcript.trim() } };

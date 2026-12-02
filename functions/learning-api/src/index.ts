@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { postAnalyze } from "../../../lib/learning/http/analyze";
 import { postQuestionAdmission } from "../../../lib/learning/http/question-entry";
@@ -14,14 +15,31 @@ import { postEmphasis } from "../../../lib/learning/http/emphasis";
 import { postKnowledgeMap } from "../../../lib/learning/http/knowledge-map";
 import { postNodePractice } from "../../../lib/learning/http/node-practice";
 import { postKnowledgeConnection } from "../../../lib/learning/http/knowledge-connection";
+import { postSheetCheck } from "../../../lib/learning/http/sheet-check";
 import { postVerify } from "../../../lib/learning/http/verify";
 import { getQuestionStatistics, postQuestionEntry } from "../../../lib/learning/http/question-statistics";
+import { getAuthMe, getWechatAuthCallback, getWechatAuthStart, postAuthLogout } from "../../../lib/learning/http/wechat-auth";
+import { getPayCatalog, getPayOrderList, getPayOrderStatus, postPayCouponPreview, postPayFunnel, postPayOrders, postWechatPayNotify } from "../../../lib/learning/http/wechat-pay";
+import { normalizeAbVariant } from "../../../lib/learning/wechat/config";
+import { admitPaidAbQuestion } from "../../../lib/learning/wechat/quota-bridge";
+import { isDevLanOrigin } from "../../../lib/learning/request-guards";
 
 const maximumRequestBytes = 8 * 1024 * 1024;
 
 const routes: Record<string, (request: Request) => Promise<Response> | Response> = {
   "POST /consent": postConsent,
   "GET /providers": getProviders,
+  "GET /auth/wechat/start": getWechatAuthStart,
+  "GET /auth/wechat/callback": getWechatAuthCallback,
+  "GET /auth/me": getAuthMe,
+  "POST /auth/logout": postAuthLogout,
+  "GET /pay/catalog": getPayCatalog,
+  "POST /pay/coupons/preview": postPayCouponPreview,
+  "POST /pay/orders": postPayOrders,
+  "GET /pay/orders/status": getPayOrderStatus,
+  "GET /pay/orders/list": getPayOrderList,
+  "POST /pay/wechat/notify": postWechatPayNotify,
+  "POST /pay/funnel": postPayFunnel,
   "GET /learning/statistics": getQuestionStatistics,
   "POST /learning/statistics": postQuestionEntry,
   "POST /learning/analyze": postAnalyze,
@@ -38,6 +56,7 @@ const routes: Record<string, (request: Request) => Promise<Response> | Response>
   "POST /learning/knowledge-map": postKnowledgeMap,
   "POST /learning/node-practice": postNodePractice,
   "POST /learning/knowledge-connection": postKnowledgeConnection,
+  "POST /learning/sheet-check": postSheetCheck,
 };
 
 export const main = createServer((request, response) => {
@@ -62,7 +81,27 @@ async function handle(incoming: IncomingMessage, outgoing: ServerResponse): Prom
       const origins = new Set(["https://fudaozuoye.com", "https://www.fudaozuoye.com"]);
       const appOrigin = process.env.PUBLIC_APP_ORIGIN?.trim();
       if (appOrigin) origins.add(appOrigin);
-      await notebookHandler(process.env.REQUESTY_API_KEY, 115000, process.env, origins)(incoming, outgoing);
+      if (isDevLanOrigin(incoming.headers.origin)) origins.add(incoming.headers.origin!);
+      const payAbQuotaGate = async (req: IncomingMessage, body: Record<string, unknown>, signal: AbortSignal) => {
+        if (normalizeAbVariant(body?.abVariant) !== "pay") return false;
+        const headers = headersFromIncoming(req);
+        const origin = process.env.PUBLIC_APP_ORIGIN?.trim() || headers.get("origin") || "https://fudaozuoye.com";
+        const webReq = new Request(new URL(req.url ?? "/notebook", origin).toString(), { method: "POST", headers, signal });
+        const entryId = typeof body.entryId === "string" ? body.entryId : "";
+        const inputHash = createHash("sha256")
+          .update(JSON.stringify({ q: body.q ?? "", child: body.child ?? "", task: body.task ?? "", image: typeof body.image === "string" ? body.image.slice(0, 1024) : "" }))
+          .digest("hex");
+        await admitPaidAbQuestion({
+          request: webReq,
+          productScope: "notebook",
+          entryId,
+          inputHash,
+          abVariant: "pay",
+          requireDeduction: body.task !== "ink",
+        });
+        return true;
+      };
+      await notebookHandler(process.env.REQUESTY_API_KEY, 115000, process.env, origins, payAbQuotaGate)(incoming, outgoing);
       return;
     }
     const request = await toWebRequest(incoming, requestAbort.signal);
@@ -81,9 +120,10 @@ function corsHeaders(incoming: IncomingMessage): Headers {
   if (process.env.CORS_MANAGED_BY_GATEWAY === "true") return new Headers();
   const origin = incoming.headers.origin;
   const allowedOrigin = process.env.PUBLIC_APP_ORIGIN?.trim();
-  if (!allowedOrigin || origin !== allowedOrigin) return new Headers();
+  const matched = Boolean(origin && ((allowedOrigin && origin === allowedOrigin) || isDevLanOrigin(origin)));
+  if (!matched || !origin) return new Headers();
   return new Headers({
-    "Access-Control-Allow-Origin": allowedOrigin,
+    "Access-Control-Allow-Origin": origin,
     "Access-Control-Allow-Credentials": "true",
     "Access-Control-Allow-Headers": "Content-Type",
     "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
@@ -96,13 +136,18 @@ function normalizePath(pathname: string): string {
   return path.length > 1 ? path.replace(/\/$/, "") : path;
 }
 
-async function toWebRequest(incoming: IncomingMessage, signal: AbortSignal): Promise<Request> {
-  const body = await readBody(incoming);
+function headersFromIncoming(incoming: IncomingMessage): Headers {
   const headers = new Headers();
   for (const [name, value] of Object.entries(incoming.headers)) {
     if (typeof value === "string") headers.set(name, value);
     else if (value) headers.set(name, value.join(", "));
   }
+  return headers;
+}
+
+async function toWebRequest(incoming: IncomingMessage, signal: AbortSignal): Promise<Request> {
+  const body = await readBody(incoming);
+  const headers = headersFromIncoming(incoming);
   const origin = process.env.PUBLIC_APP_ORIGIN?.trim() || headers.get("origin") || `${headers.get("x-forwarded-proto") ?? "https"}://${headers.get("x-forwarded-host") ?? headers.get("host") ?? "localhost"}`;
   return new Request(new URL(incoming.url ?? "/", origin).toString(), { method: incoming.method, headers, body: body.length ? new Uint8Array(body) : undefined, signal });
 }
@@ -120,7 +165,12 @@ async function readBody(incoming: IncomingMessage): Promise<Buffer> {
 }
 
 async function writeResponse(outgoing: ServerResponse, response: Response): Promise<void> {
-  response.headers.forEach((value, key) => outgoing.setHeader(key, value));
+  const setCookies = typeof response.headers.getSetCookie === "function" ? response.headers.getSetCookie() : [];
+  response.headers.forEach((value, key) => {
+    if (key.toLowerCase() === "set-cookie") return;
+    outgoing.setHeader(key, value);
+  });
+  if (setCookies.length > 0) outgoing.setHeader("set-cookie", setCookies);
   outgoing.statusCode = response.status;
   if (!response.body) {
     outgoing.end();

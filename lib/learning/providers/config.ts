@@ -57,10 +57,11 @@ export function getProviderConfig(id: ProviderId, reasoningLevel: ReasoningLevel
 export function listReasoningAvailability(): ReasoningAvailability[] {
   const mock = isMockMode();
   const apiKey = process.env.DOUBAO_API_KEY ?? "";
+  const hasFallback = Boolean(process.env.REQUESTY_API_KEY?.trim());
   return (["light", "medium", "high"] as ReasoningLevel[]).map((id) => ({
     id,
     label: id === "light" ? "轻度" : id === "medium" ? "中" : "高",
-    available: mock || Boolean(apiKey && doubaoModelId(id)),
+    available: mock || Boolean(apiKey && doubaoModelId(id)) || (id === "light" && hasFallback),
   }));
 }
 
@@ -84,9 +85,10 @@ function doubaoModelId(level: ReasoningLevel): string {
 }
 
 export function listProviderAvailability(): ProviderAvailability[] {
+  const hasRequestyFallback = Boolean(process.env.REQUESTY_API_KEY?.trim());
   return (["doubao", "openai", "xai"] as ProviderId[]).map((id) => {
     const config = getProviderConfig(id);
-    const liveReady = Boolean(config.apiKey && config.modelId);
+    const liveReady = Boolean(config.apiKey && config.modelId) || (id === "doubao" && hasRequestyFallback);
     return {
       id,
       label: labels[id].label,

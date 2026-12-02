@@ -28,6 +28,12 @@ describe("正式域名 API 不依赖第三方凭据", () => {
     expect(learningApiUrl("/learning/analyze")).toBe("http://localhost:9000/api/learning/analyze");
   });
 
+  it("手机局域网 IP 访问本地开发服务时自动将 localhost API 指向当前局域网主机", () => {
+    vi.stubGlobal("window", { location: { hostname: "172.27.30.245" } });
+    vi.stubEnv("NEXT_PUBLIC_API_BASE_URL", "http://localhost:9000/api");
+    expect(learningApiUrl("/auth/me")).toBe("http://172.27.30.245:9000/api/auth/me");
+  });
+
   it("静态预渲染没有 window 时可构建", () => {
     vi.stubGlobal("window", undefined);
     vi.stubEnv("NEXT_PUBLIC_API_BASE_URL", cloudApi);

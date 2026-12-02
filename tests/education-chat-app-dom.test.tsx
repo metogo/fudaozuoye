@@ -80,6 +80,7 @@ describe("EducationChatApp", () => {
     latestWhiteboard = undefined;
     latestIllustration = undefined;
     sessionStorage.clear();
+    sessionStorage.setItem("fdzy-pay-ab-v1", "legacy");
     vi.stubGlobal("crypto", { randomUUID: () => "12345678-1234-1234-1234-123456789012" });
     vi.stubGlobal("fetch", vi.fn());
     vi.mocked(readSseResponse).mockReset();

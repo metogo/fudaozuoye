@@ -22,4 +22,12 @@ describe("导出对话预览", () => {
     fireEvent(document.querySelector("dialog")!, new Event("cancel", { cancelable: true }));
     expect(close).toHaveBeenCalled();
   });
+
+  it("点击右上角关闭按钮会关闭原生弹窗并触发 onClose", async () => {
+    const close = vi.fn();
+    render(<ConversationExport messages={[]} session={null} onClose={close}/>);
+    const closeBtn = await screen.findByRole("button", { name: "关闭导出预览" });
+    fireEvent.click(closeBtn);
+    expect(close).toHaveBeenCalledTimes(1);
+  });
 });

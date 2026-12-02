@@ -1,4 +1,5 @@
 .page { position:fixed; inset:0; margin:0; width:100%; max-width:none; height:100dvh; max-height:none; border:0; padding:0; background:#f6f8f4; color:#203e34; overflow:hidden; font-family:inherit; }
+.page:focus { outline:none; }
 .page[open] { display:flex; flex-direction:column; }
 .page::backdrop { background:#f6f8f4; }
 .page button { font:inherit; cursor:pointer; border:0; background:transparent; color:inherit; touch-action:manipulation; }

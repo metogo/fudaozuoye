@@ -34,6 +34,9 @@ export function KnowledgeMapDialog({ generation, onClose, initialFocus }: { gene
     const el = dialog.current;
     const opener = document.activeElement;
     el?.showModal();
+    // Move initial focus to the dialog container itself instead of the first button
+    // so mobile/WebView browsers do not draw a persistent green focus ring on "返回".
+    el?.focus({ preventScroll: true });
     // Release the native modal while it is still connected, before React removes
     // the portal. Passive cleanup runs too late to restore focus reliably.
     return () => {
@@ -45,7 +48,7 @@ export function KnowledgeMapDialog({ generation, onClose, initialFocus }: { gene
     dialog.current?.close();
     onClose();
   };
-  return createPortal(<dialog ref={dialog} className={styles.page} aria-labelledby="knowledge-map-title" onCancel={(e) => { e.preventDefault(); close(); }}>
+  return createPortal(<dialog ref={dialog} tabIndex={-1} className={styles.page} aria-labelledby="knowledge-map-title" onCancel={(e) => { e.preventDefault(); close(); }}>
     <header className={styles.header}><button onClick={close} aria-label={t("返回对话")} className={styles.back}><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m14 6-6 6 6 6" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/></svg><span>{t("返回")}</span></button><div className={styles.headerTitle}><h1 id="knowledge-map-title">{t("本题知识图谱")}</h1><p>{t("让知识连起来")}</p></div><span aria-hidden="true"/></header>
     <MapCanvas key={`${generation.snapshot.key}:${generation.attempt}:${generation.saved ? "cached" : "live"}`} generation={generation} initialFocus={initialFocus}/>
   </dialog>, document.body);

@@ -1,6 +1,11 @@
 /* Keep the compact switch legible inside the existing header controls. */
 .apple-ui .chat-header > div:first-child { flex: 1; min-width: 0; }
-.apple-ui .home-chat-header .chat-header-actions { margin: 0; padding: 0; border: 0; background: transparent; box-shadow: none; }
+.apple-ui .home-chat-header .chat-header-actions { margin: 0; padding: 0; gap: 10px; border: 0; background: transparent; box-shadow: none; }
+.apple-ui .chat-header .pay-account-pill { min-height: 36px; padding-inline: 14px; font-size: 12px; line-height: 1; letter-spacing: .01em; }
+.apple-ui .lesson-chat-shell .chat-header .pay-account-pill { min-height: 32px; padding-inline: 10px; margin-inline: 2px; font-size: 11px; }
+.apple-ui .chat-header-actions .pay-account-pill::before,
+.apple-ui .chat-header-actions .pay-account-pill + button::before { display: none; }
+.apple-ui .lesson-chat-shell .chat-header .chat-back-home { width: 36px; height: 36px; margin-left: 2px; color: #24473c; }
 .apple-ui .chat-header .ui-language-switch { margin: 0; padding: 2px; gap: 2px; border: 1px solid #dce2d8; border-radius: 9px; background: #f0f1eb; }
 .apple-ui .chat-header .ui-language-option { min-width: 30px; min-height: 30px; padding: 4px 6px; border-radius: 6px; font-size: 11px; line-height: 1; color: #69756c; background: transparent; box-shadow: none; }
 .apple-ui .chat-header .ui-language-option[aria-pressed="true"] { background: #fffefa; color: #214f43; font-weight: 600; box-shadow: 0 1px 3px #203c3012; }
@@ -17,3 +22,107 @@ html[lang="en"] .apple-ui .chat-gate__helpers > button { line-height: 1.4; paddi
   .apple-ui .chat-header-actions .chat-export-trigger > span { display: none; }
   html[lang="en"] .apple-ui .chat-header-actions > button { padding-inline: 7px; font-size: 11px; }
 }
+
+/* Paywall coupon controls: override unlayered `button, input { font: inherit }` in globals.css */
+.pay-coupon-applied {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 8px;
+  padding: 10px 12px;
+  border: 1px solid #a7f3d0;
+  border-radius: 12px;
+  background: rgba(236, 253, 245, 0.78);
+}
+.pay-coupon-applied__info {
+  min-width: 0;
+  flex: 1;
+}
+.pay-coupon-applied__top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.pay-coupon-applied__name {
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.35;
+  color: #064e3b;
+}
+.pay-coupon-applied__tag {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  white-space: nowrap;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #047857;
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+.pay-coupon-applied__code {
+  margin-top: 3px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11px;
+  line-height: 1.3;
+  color: #047857;
+  opacity: 0.85;
+}
+.pay-coupon-cancel-btn {
+  flex-shrink: 0;
+  white-space: nowrap;
+  padding: 5px 11px;
+  border: 1px solid rgba(4, 120, 87, 0.22);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.9);
+  color: #065f46;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.25;
+  transition: background-color 0.15s ease;
+}
+.pay-coupon-cancel-btn:hover { background: #ffffff; }
+.pay-coupon-cancel-btn:disabled { opacity: 0.45; }
+.pay-coupon-input {
+  min-width: 0;
+  flex: 1;
+  height: 42px;
+  padding: 0 12px;
+  border: 1px solid #e7e5e4;
+  border-radius: 10px;
+  background: #fbfaf7;
+  color: #1c1917;
+  /* Must stay >= 16px to prevent iOS Safari / WeChat WebView auto-zoom on focus. */
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 1.3;
+}
+.pay-coupon-input::placeholder {
+  font-size: 14px;
+  color: #a8a29e;
+}
+.pay-coupon-input:focus {
+  border-color: #047857;
+  background: #ffffff;
+  outline: none;
+}
+.pay-coupon-apply-btn {
+  flex-shrink: 0;
+  white-space: nowrap;
+  height: 42px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 10px;
+  background: #1c1917;
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1;
+  transition: background-color 0.15s ease, transform 0.1s ease;
+}
+.pay-coupon-apply-btn:hover { background: #292524; }
+.pay-coupon-apply-btn:disabled { opacity: 0.4; }

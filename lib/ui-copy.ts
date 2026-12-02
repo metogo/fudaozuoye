@@ -4,7 +4,8 @@ export const UI_LOCALE_KEY = "education-ui-locale";
 export const englishUiCopy: Record<string, string> = {
   "示例题目": "Example problems",
   "三年级": "Grade 3", "七年级": "Grade 7", "高一": "Grade 10", "长方形周长": "Rectangle perimeter", "一元一次方程": "Linear equation", "函数最值": "Function minimum",
-  "换一题": "Another", "换一道示例题": "Try another sample problem",
+  "换一题": "Another", "换一道示例题": "Try another sample problem", "返回首页": "Back home",
+  "内测": "Beta", "拍整页卷子，一键检查对错": "Check a whole worksheet for mistakes", "去试试": "Try", "整页检查": "Worksheet check",
   "重置本地统计选择": "Reset local analytics choice",
   "无法重置统计选择，请检查浏览器存储权限。": "Could not reset your analytics choice. Check browser storage permissions.",
   "不启用统计": "Keep analytics off",
@@ -160,7 +161,7 @@ export const englishUiCopy: Record<string, string> = {
   "想问这段文字的什么？": "What would you like to ask about this?", "请点击上方选项作答": "Choose an answer above",
   "询问当前步骤": "Ask about this step", "输入你的答案": "Enter your answer", "输入题目或问题": "Enter a question",
   "发送问题": "Send question", "提交答案": "Submit answer", "发送": "Send",
-  "AI 服务正在准备": "Getting the AI ready", "输入一道题目…": "Type a question…", "继续问这道题…": "Ask more about this question…",
+  "AI 服务正在准备": "Getting the AI ready", "服务暂时无法准备": "Service is temporarily unavailable", "正在唤醒小逗号，可先输入题目…": "Waking up Little Comma — you can start typing…", "小逗号正在连线，马上就好…": "Connecting Little Comma, almost ready…", "重新连接": "Reconnect", "输入一道题目…": "Type a question…", "继续问这道题…": "Ask more about this question…",
   "推理强度": "Reasoning", "轻度": "Light", "中": "Medium", "高": "High", "轻度推理": "Light reasoning", "中推理": "Medium reasoning", "高推理": "High reasoning",
   "轻度推理尚未配置": "Light reasoning unavailable", "中推理尚未配置": "Medium reasoning unavailable", "高推理尚未配置": "High reasoning unavailable",
   "请选择图片文件": "Please choose an image", "图片不能超过 20MB": "Images must be under 20 MB",
@@ -240,6 +241,8 @@ export const englishUiCopy: Record<string, string> = {
   "当前步骤填空": "Fill in this step", "修改这个空的答案": "Edit this answer", "点击填写这个空": "Tap to fill in", "点击填写": "Tap to fill in", "只填这一个空，不用重做整题。点击空格可以手写。": "Fill in just this blank. Tap it to write by hand.",
   "收起键盘修改": "Hide keyboard input", "也可以用键盘填写 / 修改": "Type or edit with the keyboard", "修改填空答案": "Edit the blank", "看懂了，继续": "Got it, continue", "显示答案": "Show answer", "给我一点提示": "Give me a hint", "填写这一个空": "Fill in this blank", "识别并填入": "Read and fill in", "只写空格里的内容；回填后还可以修改，不会自动提交。": "Write only the missing part. You can edit it before submitting.",
   "拖动调整选区起点": "Drag selection start", "拖动调整选区终点": "Drag selection end", "针对选中文字问一问": "Ask about selected text", "问一问": "Ask",
+  "拍照解题": "Snap to solve", "单题拍图 · 一步步讲透": "One question · step by step",
+  "整页批改": "Check full page", "整卷速查 · 错题一键讲": "Full sheet · tap errors to learn",
 };
 
 // Some fixed controls arrive from the API with a concept name interpolated.

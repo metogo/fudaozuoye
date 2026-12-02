@@ -30,7 +30,7 @@ async function readInput(req) {
 function frame(event, value) {
   return 'event: ' + event + '\ndata: ' + JSON.stringify(value) + '\n\n';
 }
-export function notebookHandler(key, timeoutMs = 120000, config = process.env, allowedOrigins) {
+export function notebookHandler(key, timeoutMs = 120000, config = process.env, allowedOrigins, quotaGate) {
   return async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
@@ -56,10 +56,11 @@ export function notebookHandler(key, timeoutMs = 120000, config = process.env, a
       res.once('close', abort);
       try {
         const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(timeoutMs)]);
-        if (body.model === 'doubao' ? !config.DOUBAO_API_KEY || !config.DOUBAO_MODEL_ID : !key)
+        if (body.model === 'doubao' ? (!config.DOUBAO_API_KEY || !config.DOUBAO_MODEL_ID) && !key : !key)
           throw new ServiceError(503, '当前环境尚未配置所选模型。');
         stage = 'quota';
-        await countRequest(config, body);
+        const handledByGate = quotaGate ? await quotaGate(req, body, signal) : false;
+        if (!handledByGate) await countRequest(config, body);
         signal.throwIfAborted();
         if (res.destroyed) return;
         const streaming = req.headers.accept?.includes('text/event-stream');
@@ -76,7 +77,8 @@ export function notebookHandler(key, timeoutMs = 120000, config = process.env, a
           if (!res.write(frame('delta', { text }))) await once(res, 'drain', { signal });
         } : undefined;
         stage = body.model === 'doubao' ? 'doubao' : 'requesty';
-        const run = repair => body.model === 'doubao' ? generateDoubao(config, body, signal, onDelta, repair) : generate(key, body, signal, onDelta, repair);
+        const doubaoConfig = key && !config.REQUESTY_API_KEY ? { ...config, REQUESTY_API_KEY: key } : config;
+        const run = repair => body.model === 'doubao' ? generateDoubao(doubaoConfig, body, signal, onDelta, repair) : generate(key, body, signal, onDelta, repair);
         let result;
         try {
           result = await run('');
@@ -97,13 +99,15 @@ export function notebookHandler(key, timeoutMs = 120000, config = process.env, a
       }
     } catch (error) {
       if (res.destroyed) return;
-      if (!(error instanceof ServiceError)) {
+      const isServiceErr = error instanceof ServiceError || (error instanceof Error && error.name === 'ServiceError' && typeof error.status === 'number');
+      if (!isServiceErr) {
         console.error('Notebook request failed', { stage, type: error.name, code: error.code,
           cause: error.cause?.code, region: process.env.VERCEL_REGION });
       }
-      const message = error instanceof ServiceError ? error.message : '模型连接中断或超时，原稿已保留。';
-      if (res.headersSent) res.end(frame('error', { message }));
-      else send(error.status || 502, { message });
+      const message = isServiceErr ? error.message : '模型连接中断或超时，原稿已保留。';
+      const code = isServiceErr && typeof error.code === 'string' ? error.code : undefined;
+      if (res.headersSent) res.end(frame('error', { message, ...(code ? { code } : {}) }));
+      else send(error.status || 502, { message, ...(code ? { code } : {}) });
     }
   };
 }

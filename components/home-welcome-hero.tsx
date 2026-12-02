@@ -5,12 +5,32 @@ import { useUiText } from "./ui-language";
 import { useEffect, useId, useRef, type MouseEvent } from "react";
 import { animateHomeCompanion } from "@/lib/learning/home-companion-motion";
 import { HomeQuestionCount } from "./home-question-count";
+import { CommaVipCrown } from "./comma-companion";
+import { withPayAbParam } from "@/lib/browser/pay-ab";
+import type { PayAbVariant } from "@/lib/learning/wechat/types";
 
-const notebookUrl = `${process.env.NEXT_PUBLIC_BASE_PATH || ""}/cuotiben/`;
+const baseNotebookUrl = `${process.env.NEXT_PUBLIC_BASE_PATH || ""}/cuotiben/`;
 
-export function HomeWelcomeHero({ active, statisticsEnabled = true }: { active: boolean; statisticsEnabled?: boolean }) {
+export function HomeWelcomeHero({
+  active,
+  statisticsEnabled = true,
+  abVariant = "pay",
+  vip = false,
+  vipNickname,
+}: {
+  active: boolean;
+  statisticsEnabled?: boolean;
+  abVariant?: PayAbVariant;
+  vip?: boolean;
+  vipNickname?: string | null;
+}) {
+  const notebookUrl = withPayAbParam(baseNotebookUrl, abVariant);
   const t = useUiText();
   const name = t("小逗号");
+  const personalName =
+    vip && vipNickname && !vipNickname.trim().startsWith("小逗号同学")
+      ? vipNickname.trim()
+      : "";
   const speechId = useId();
   const notebookLink = useRef<HTMLAnchorElement>(null);
   const lastTap = useRef<number | null>(null);
@@ -32,9 +52,12 @@ export function HomeWelcomeHero({ active, statisticsEnabled = true }: { active: 
     if (active && root.current) return animateHomeCompanion(root.current, visit.current);
   }, [active, name]);
 
-  return <div ref={root} className="home-hero home-companion" data-speech="waiting">
+  return <div ref={root} className={`home-hero home-companion ${vip ? "home-companion--vip" : ""}`} data-speech="waiting">
     <h1 className="home-welcome" aria-label={t("Hey，小逗号陪你一起解题。")}>
-      <span className="home-welcome-greeting">Hey,</span>
+      <span className="home-welcome-greeting">
+        <span>Hey,</span>
+        {personalName && <span className="home-vip-nickname" title={personalName}>{personalName}</span>}
+      </span>
       <span className="home-companion__identity">
         <button type="button" className="home-companion__name home-welcome-title" data-companion-replay aria-label={t("小逗号，点一下和它打招呼")}>
           <span aria-hidden="true" className="home-companion__quote">{t("「")}</span>
@@ -47,8 +70,11 @@ export function HomeWelcomeHero({ active, statisticsEnabled = true }: { active: 
           </a>
           <span id={speechId} className="sr-only">{t("双击打开错题本")}</span>
           <button type="button" className="home-companion__actor" data-companion-replay onClick={greet} aria-label={t("和小逗号打招呼")} aria-describedby={speechId}>
-            <img src="/brand/comma-idle.webp" alt="" width={192} height={192} fetchPriority="high" draggable={false}/>
-            <span className="home-companion__eyelids" aria-hidden="true"/>
+            <span className="home-companion__figure">
+              <img src="/brand/comma-idle.webp" alt="" width={192} height={192} fetchPriority="high" draggable={false}/>
+              <span className="home-companion__eyelids" aria-hidden="true"/>
+              {vip && <CommaVipCrown size="lg" />}
+            </span>
           </button>
         </span>
       </span>

@@ -1,5 +1,6 @@
 import { notebookOrigins } from '../../shared/notebook-origins.js';
 import { notebookApi } from './host.js';
+import { resolveNotebookAbVariant } from './payAb.js';
 import { readSSE } from '../../shared/sse.js';
 import { lessonPreview } from './lessonPreview.js';
 
@@ -12,17 +13,22 @@ function browserId() {
 
 async function request(body, entryId, signal, publish) {
   const deviceId = navigator.locks ? await navigator.locks.request('notebook-device', browserId) : browserId();
-  const direct = body.model === 'doubao' && notebookOrigins.has(location.origin);
+  const abVariant = resolveNotebookAbVariant();
+  const direct = abVariant !== 'pay' && body.model === 'doubao' && notebookOrigins.has(location.origin);
   const url = direct ? import.meta.env.VITE_NOTEBOOK_DOUBAO_URL : notebookApi;
   if (!url) throw Error('此版本缺少错题本解析服务地址。');
+  const payload = abVariant === 'pay' ? { ...body, deviceId, entryId, abVariant: 'pay' } : { ...body, deviceId, entryId };
   const response = await fetch(url, {
-    method: 'POST', credentials: direct ? 'omit' : 'same-origin', cache: 'no-store', signal,
+    method: 'POST', credentials: direct ? 'omit' : 'include', cache: 'no-store', signal,
     headers: { 'Content-Type': 'application/json', Accept: publish ? 'text/event-stream' : 'application/json' },
-    body: JSON.stringify({ ...body, deviceId, entryId }),
+    body: JSON.stringify(payload),
   });
   if (!response.ok) {
     const error = await response.json().catch(() => null);
-    throw Error(error?.message || '模型暂时无法响应，原稿已保留。');
+    const err = Error(error?.message || '模型暂时无法响应，原稿已保留。');
+    if (error?.code) err.code = error.code;
+    err.status = response.status;
+    throw err;
   }
   if (!publish) return response.json();
   let raw = '';

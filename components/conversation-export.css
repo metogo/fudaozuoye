@@ -1,4 +1,5 @@
 .conversation-export-dialog { width: min(960px, calc(100vw - 24px)); height: min(920px, calc(100dvh - 24px)); max-width: none; max-height: none; padding: 0; margin: auto; border: 1px solid #e2e6df; border-radius: 24px; background: #f0f1ed; color: #263630; box-shadow: 0 24px 80px #132a2533; }
+.conversation-export-dialog:focus { outline: none; }
 .conversation-export-dialog[open] { display: flex; flex-direction: column; }
 .conversation-export-dialog::backdrop { background: #14251f80; }
 .conversation-export-toolbar { display: flex; align-items: center; justify-content: space-between; padding: 18px 24px; background: #fafbf8; border-bottom: 1px solid #e1e6de; flex-shrink: 0; }
@@ -51,7 +52,7 @@
   .conversation-export-dialog { width: 100vw; height: 100dvh; border: 0; border-radius: 0; }
   .conversation-export-preview { padding: 10px; }
   .conversation-document { padding: 24px 18px; font-size: 13px; }
-  .conversation-export-toolbar { padding: 14px 18px; }
+  .conversation-export-toolbar { padding: max(14px, env(safe-area-inset-top)) 18px 14px; }
   .conversation-export-actions button { width: 100%; }
 }
 @media print {

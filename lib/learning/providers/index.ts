@@ -5,7 +5,18 @@ import { getProviderConfig } from "./config";
 export function getProviderAdapter(id: ProviderId, reasoningLevel: ReasoningLevel = "light", signal?: AbortSignal): ProviderAdapter {
   const config = getProviderConfig(id, reasoningLevel);
   if (config.mock) return new MockProviderAdapter(id, reasoningLevel);
-  if (!config.apiKey || !config.modelId) throw new Error(`${reasoningLabel(reasoningLevel)}推理尚未配置，不能开始分析`);
+  const hasRequestyFallback = id === "doubao" && Boolean(process.env.REQUESTY_API_KEY?.trim());
+  if (!config.apiKey || !config.modelId) {
+    if (hasRequestyFallback) {
+      return new LiveProviderAdapter(
+        { ...config, modelId: config.modelId || "requesty-fallback" },
+        fetch,
+        reasoningLevel,
+        signal,
+      );
+    }
+    throw new Error(`${reasoningLabel(reasoningLevel)}推理尚未配置，不能开始分析`);
+  }
   return new LiveProviderAdapter(config, fetch, reasoningLevel, signal);
 }
 

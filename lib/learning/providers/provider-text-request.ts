@@ -1,8 +1,8 @@
 import { providerError } from "../errors";
 import type { ProviderConfig } from "./config";
+import { fetchWithProviderFailover } from "./fallback-router";
 import { chatBody, responsesBody, extractText, emitProviderDelta, type JsonObject } from "./model-support";
 import { RequestControllerRegistry } from "./request-controller-registry";
-import { fetchWithTransientRetry } from "./transient-fetch";
 
 export interface TextRequestContext { config: ProviderConfig; fetcher: typeof fetch; requests: RequestControllerRegistry; signal?: AbortSignal }
 
@@ -17,18 +17,32 @@ export async function requestModelText(context: TextRequestContext, system: stri
     let timedOut = false;
     const timeout = setTimeout(() => { timedOut = true; controller.abort(); }, timeoutMs);
     try {
-      const response = await fetchWithTransientRetry(context.fetcher, context.config.baseUrl, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${context.config.apiKey}` },
-        body: JSON.stringify({ ...(context.config.protocol === "responses"
+      const primaryBody: JsonObject = {
+        ...(context.config.protocol === "responses"
           ? responsesBody(context.config.modelId, instructions, prompt, imageDataUrl, maxTokens)
-          : chatBody(context.config.modelId, instructions, prompt, imageDataUrl, jsonMode, context.config.id === "doubao", maxTokens)), ...(onDelta ? { stream: true } : {}) }),
+          : chatBody(context.config.modelId, instructions, prompt, imageDataUrl, jsonMode, context.config.id === "doubao", maxTokens)),
+        ...(onDelta ? { stream: true } : {}),
+      };
+      const { response, protocol } = await fetchWithProviderFailover({
+        providerId: context.config.id,
+        primaryApiKey: context.config.apiKey,
+        primaryBaseUrl: context.config.baseUrl,
+        primaryModelId: context.config.modelId,
+        primaryProtocol: context.config.protocol,
+        primaryBody,
+        system: instructions,
+        prompt,
+        imageDataUrl,
+        jsonMode,
+        stream: Boolean(onDelta),
+        maxTokens,
+        fetcher: context.fetcher,
         signal: controller.signal,
       });
       if (!response.ok) throw providerError(`模型请求失败（${response.status}）`, response.status === 429 ? 429 : 502);
-      if (onDelta) return await readTextStream(response, context.config.protocol, onDelta);
+      if (onDelta) return await readTextStream(response, protocol, onDelta);
       const payload = await response.json() as JsonObject;
-      return extractText(payload, context.config.protocol);
+      return extractText(payload, protocol);
     } catch (error) {
       if (error instanceof DOMException && error.name === "AbortError" && timedOut) throw providerError("模型响应超时，请稍后重试同一模型", 504);
       throw error;

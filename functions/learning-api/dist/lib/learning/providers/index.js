@@ -9,8 +9,13 @@ function getProviderAdapter(id, reasoningLevel = "light", signal) {
     const config = (0, config_1.getProviderConfig)(id, reasoningLevel);
     if (config.mock)
         return new adapter_1.MockProviderAdapter(id, reasoningLevel);
-    if (!config.apiKey || !config.modelId)
+    const hasRequestyFallback = id === "doubao" && Boolean(process.env.REQUESTY_API_KEY?.trim());
+    if (!config.apiKey || !config.modelId) {
+        if (hasRequestyFallback) {
+            return new adapter_1.LiveProviderAdapter({ ...config, modelId: config.modelId || "requesty-fallback" }, fetch, reasoningLevel, signal);
+        }
         throw new Error(`${reasoningLabel(reasoningLevel)}推理尚未配置，不能开始分析`);
+    }
     return new adapter_1.LiveProviderAdapter(config, fetch, reasoningLevel, signal);
 }
 function getSessionProviderAdapter(session, signal) {

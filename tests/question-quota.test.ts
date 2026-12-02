@@ -71,6 +71,6 @@ describe("每日 30 道新题的服务端配额", () => {
 function request(consent = true) {
   return new Request("http://localhost/api/learning/question-entry", { method: "POST",
     headers: { Origin: "http://localhost", ...(consent ? { Cookie: `${CONSENT_COOKIE}=${createConsentValue()}` } : {}) },
-    body: JSON.stringify({ deviceId: randomUUID(), entryId: randomUUID(), inputHash: questionHash("题目") }),
+    body: JSON.stringify({ deviceId: randomUUID(), entryId: randomUUID(), inputHash: questionHash("题目"), abVariant: "legacy" }),
   });
 }

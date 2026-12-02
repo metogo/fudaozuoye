@@ -49,4 +49,15 @@ describe("HomeWelcomeHero", () => {
     expect(screen.getByText("拍照或输入题目，一步步讲清思路。")).toBeTruthy();
     expect(screen.queryByText(/已累计解题/)).toBeNull();
   });
+
+  it("VIP 会员展示专属微信昵称，非 VIP 或兜底默认名不重复展示", () => {
+    const { rerender } = render(<HomeWelcomeHero active={false} vip vipNickname="番茄爸爸"/>);
+    expect(screen.getByText("番茄爸爸")).toBeTruthy();
+
+    rerender(<HomeWelcomeHero active={false} vip vipNickname="小逗号同学·D291"/>);
+    expect(screen.queryByText("小逗号同学·D291")).toBeNull();
+
+    rerender(<HomeWelcomeHero active={false} vip={false} vipNickname="番茄爸爸"/>);
+    expect(screen.queryByText("番茄爸爸")).toBeNull();
+  });
 });
