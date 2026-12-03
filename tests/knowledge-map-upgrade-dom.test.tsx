@@ -184,7 +184,11 @@ describe("知识图谱 P0/P1 纯逻辑与数据契约", () => {
   it("无学生作答和无诊断卡点时不虚构卡点；有阻塞诊断节点时精准识别", () => {
     const plainMap: ProblemKnowledgeMap = {
       ...threeLayerMap,
-      nodes: threeLayerMap.nodes.map(({ isStuckPoint: _s, stuckReason: _r, ...rest }) => rest),
+      nodes: threeLayerMap.nodes.map(node => ({
+        ...node,
+        isStuckPoint: undefined,
+        stuckReason: undefined,
+      })),
     };
     expect([...resolveStuckNodeIds(plainMap, { problem: { ...session.problem, childWork: "" }, nodes: [] } as never)]).toEqual([]);
     const inferred = resolveStuckNodeIds(plainMap, {
