@@ -3,6 +3,7 @@
 /* eslint-disable @next/next/no-img-element */
 
 import { useEffect, useId, useState } from "react";
+import { createPortal } from "react-dom";
 import type { ChatMessage, ProblemSnapshot } from "@/lib/learning/types";
 import { BookIcon, ChevronIcon, CloseIcon } from "./icons";
 import { useUiText } from "./ui-language";
@@ -75,12 +76,12 @@ export function OriginalQuestionOverlay({
   const photo = Boolean(message.imageAssetId || message.imageUrl || message.text === "这道题我不会，想把它学懂。");
   const showImage = Boolean(message.imageUrl && brokenImage !== message.imageUrl);
 
-  return (
+  const overlay = (
     <div
       role="dialog"
       aria-modal="true"
       aria-label={t("对照原题")}
-      className="original-question-overlay fixed inset-0 z-50 flex items-end justify-center bg-stone-950/55 p-3 backdrop-blur-[3px] sm:items-center"
+      className="original-question-overlay fixed inset-0 z-[60] flex items-end justify-center bg-stone-950/55 px-3 pt-3 pb-[max(12px,env(safe-area-inset-bottom))] backdrop-blur-[3px] sm:items-center sm:p-3"
       onClick={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
@@ -152,4 +153,7 @@ export function OriginalQuestionOverlay({
       </div>
     </div>
   );
+
+  if (typeof document === "undefined") return null;
+  return createPortal(overlay, document.body);
 }

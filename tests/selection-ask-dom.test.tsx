@@ -25,29 +25,26 @@ function selectCondition() {
 describe("选中文字后问一问", () => {
   afterEach(() => { cleanup(); window.getSelection()?.removeAllRanges(); vi.restoreAllMocks(); });
 
-  it("轻点段落立即展示浮层和双拖柄，点击问一问带入整段引用", () => {
+  it("轻点段落立即展示问一问浮层且不绘制重复自定义拖柄，点击问一问带入整段引用", () => {
     vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ top: 80, bottom: 600 } as DOMRect);
     Object.defineProperty(Range.prototype, "getClientRects", { configurable: true, value: () => [{ left: 30, right: 300, top: 180, bottom: 240, width: 270, height: 60 }] });
     const ask = vi.fn(); render(<ParagraphHarness onAsk={ask}/>);
     const paragraph = screen.getByText("先找条件，再列式。");
     const down = new MouseEvent("pointerdown", { bubbles: true, button: 0 });
     fireEvent(paragraph, down); fireEvent.click(paragraph, { detail: 1 });
-    expect(screen.getByRole("button", { name: "拖动调整选区起点" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "拖动调整选区终点" })).toBeTruthy();
+    expect(document.querySelector(".selection-ear")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "针对选中文字问一问" }));
     expect(ask).toHaveBeenCalledWith("先找条件，再列式。", expect.any(Range));
   });
 
-  it("将当前可见选区与问一问入口、拖拽耳朵关联起来", async () => {
+  it("将当前可见选区与问一问入口关联起来，完全复用原生选区手柄", async () => {
     const ask = vi.fn();
     const rect = { left: 0, top: 0, right: 320, bottom: 400, width: 320, height: 400, x: 0, y: 0, toJSON: () => ({}) };
     vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(rect);
-    HTMLElement.prototype.setPointerCapture = vi.fn();
     render(<Harness onAsk={ask}/>);
     selectCondition();
     await screen.findByRole("button", { name: "针对选中文字问一问" });
-    expect(screen.getByRole("button", { name: "拖动调整选区起点" })).not.toBeNull();
-    expect(screen.getByRole("button", { name: "拖动调整选区终点" })).not.toBeNull();
+    expect(document.querySelector(".selection-ear")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "针对选中文字问一问" }));
     expect(ask).toHaveBeenCalledWith("关键条件", expect.any(Range));
     expect(screen.queryByRole("button", { name: "针对选中文字问一问" })).toBeNull();
@@ -68,13 +65,12 @@ describe("选中文字后问一问", () => {
     await waitFor(() => expect(screen.queryByRole("button", { name: "针对选中文字问一问" })).toBeNull());
     expect(window.getSelection()?.isCollapsed).toBe(true);
   });
-  it("滚动立即清除浮层、拖柄和选区，延迟更新不会让它重新出现", async () => {
+  it("滚动立即清除浮层和选区，延迟更新不会让它重新出现", async () => {
     vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ top: 0, bottom: 400 } as DOMRect);
     render(<Harness/>); selectCondition();
     await screen.findByRole("button", { name: "针对选中文字问一问" });
     fireEvent.scroll(screen.getByText("关键条件").parentElement!);
     expect(screen.queryByRole("button", { name: "针对选中文字问一问" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "拖动调整选区起点" })).toBeNull();
     expect(window.getSelection()?.isCollapsed).toBe(true);
     document.dispatchEvent(new Event("selectionchange"));
     await new Promise(resolve => setTimeout(resolve, 160));
@@ -91,20 +87,5 @@ describe("选中文字后问一问", () => {
     selectCondition(); const next = await screen.findByRole("button", { name: "针对选中文字问一问" });
     window.getSelection()?.removeAllRanges(); fireEvent.click(next);
     expect(ask).toHaveBeenCalledTimes(1);
-  });
-  it("拖动选区耳朵时会按命中的文本位置调整范围，并在释放后恢复提问入口", async () => {
-    const rect = { left: 0, top: 0, right: 320, bottom: 400, width: 320, height: 400, x: 0, y: 0, toJSON: () => ({}) };
-    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(rect);
-    HTMLElement.prototype.setPointerCapture = vi.fn();
-    render(<Harness/>);
-    selectCondition();
-    const start = await screen.findByRole("button", { name: "拖动调整选区起点" });
-    const text = screen.getByText("关键条件").firstChild!;
-    Object.assign(document, { caretPositionFromPoint: () => ({ offsetNode: text, offset: 1 }) });
-    fireEvent.pointerDown(start, { pointerId: 1, clientX: 100, clientY: 200 });
-    expect(screen.queryByRole("button", { name: "针对选中文字问一问" })).toBeNull();
-    fireEvent.pointerMove(start, { pointerId: 1, clientX: 110, clientY: 205 });
-    fireEvent.pointerUp(start, { pointerId: 1 });
-    await screen.findByRole("button", { name: "针对选中文字问一问" });
   });
 });

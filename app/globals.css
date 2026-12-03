@@ -9,13 +9,6 @@
 .selection-ask-trigger:focus-visible { outline:2px solid #38765c; outline-offset:3px; }
 .selection-discovery-hint { display:flex; align-items:center; gap:8px; color:#77877c; font-size:11px; line-height:1.8; margin:6px 0; }
 .selection-discovery-hint button { min-width:44px; min-height:44px; flex-shrink:0; color:#788e7c; }
-.selection-ear { position: fixed; z-index: 90; width: 44px; height: 44px; transform: translateX(-50%); padding: 0; border: 0; background: transparent; touch-action: none; user-select: none; -webkit-user-select: none; cursor: ew-resize; }
-.selection-ear__dot { position:absolute; left:15px; width:14px; height:14px; border-radius:50%; background:#246453; box-shadow:0 0 0 2px #fff; pointer-events:none; }
-.selection-ear__dot--start { top:4px; }
-.selection-ear__dot--end { top:28px; }
-.selection-ear__dot::after { content:""; position:absolute; left:5.5px; width:3px; height:10px; border-radius:2px; background:#246453; }
-.selection-ear__dot--start::after { top:8px; }
-.selection-ear__dot--end::after { bottom:8px; }
 .lesson-chat-shell .chat-composer.chat-composer--quoted { position: fixed; z-index: 65; padding: 10px; overflow-y: auto; border: 1px solid #bad6ca; border-radius: 22px; background: #fafcf9; box-shadow: 0 12px 36px #183e3226; transform-origin: left top; }
 .quote-selection-overlay { position: fixed; inset: 0; z-index: 40; pointer-events: none; }
 .quote-focus-backdrop { position:fixed; inset:0; z-index:39; pointer-events:none; background:rgba(32,48,42,.16); }

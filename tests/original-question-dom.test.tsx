@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it } from "vitest";
-import { OriginalQuestion } from "@/components/original-question";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { OriginalQuestion, OriginalQuestionOverlay } from "@/components/original-question";
 import type { ChatMessage, ProblemSnapshot } from "@/lib/learning/types";
 
 const message: ChatMessage = { id: "q", role: "user", kind: "user", text: "求三角形面积。", createdAt: "2026-09-10" };
@@ -52,5 +52,19 @@ describe("原题折叠入口", () => {
     expect(screen.getByRole("button", { name: "查看原题" }).getAttribute("aria-expanded")).toBe("false");
     expect(screen.queryByText(message.text)).toBeNull();
     expect(screen.queryByText("另一道题")).toBeNull();
+  });
+  it("对照原题浮层通过 Portal 挂载到 document.body，避免被滚动容器或底部输入框遮挡", async () => {
+    const onClose = vi.fn();
+    const { container } = render(
+      <div className="chat-scroll">
+        <OriginalQuestionOverlay message={message} problem={problem} onClose={onClose}/>
+      </div>,
+    );
+    const dialog = screen.getByRole("dialog", { name: "对照原题" });
+    expect(container.contains(dialog)).toBe(false);
+    expect(dialog.parentElement).toBe(document.body);
+    expect(await screen.findByText(problem.text)).not.toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "关闭原题对照" }));
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });
