@@ -66,8 +66,9 @@ export function KnowledgeMapExport({
     urlRef.current = url;
     const filename = `本题知识图谱-${new Date().toISOString().replace(/[:.]/g, "-")}.png`;
     setResult({ url, filename, host: hostRef.current ?? document.body });
-    setPreviewOpen(true);
-    if (!isWechatBrowser()) {
+    const inWechat = isWechatBrowser();
+    setPreviewOpen(inWechat);
+    if (!inWechat) {
       const link = document.createElement("a");
       link.href = url;
       link.download = filename;
