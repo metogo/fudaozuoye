@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect, useLayoutEffect } from 'react';
 import Feedback from './Feedback.jsx';
 import { Icon } from './UI.jsx';
+import { useUiText } from '../core/i18n.js';
 const whole = { x: 0, y: 0, w: 1, h: 1 };
 
 function suggestedRegion(last) {
@@ -11,6 +12,7 @@ function suggestedRegion(last) {
 }
 
 export default function Crop({ photo, box, setBox, marks, accept, error, notice, receipt }) {
+  const t = useUiText();
   const ref = useRef(null),
     geom = useRef(null),
     gesture = useRef(null),
@@ -39,16 +41,16 @@ export default function Crop({ photo, box, setBox, marks, accept, error, notice,
   }, []);
   const region = box || suggestedRegion(marks.at(-1));
   const full = region.w === 1 && region.h === 1;
-  useDrawing({ img, ref, geom, view, box: region, showHandles: Boolean(box) && !full, marks, tick });
+  useDrawing({ img, ref, geom, view, box: region, showHandles: Boolean(box) && !full, marks, tick, t });
   const { down, move, stop } = gestures({ ref, geom, touches, gesture, view, viewTo, box, setBox, region });
   function useRegion(r, manual = false) {
     if (!img) return;
     const c = document.createElement('canvas'),
       sw = r.w * img.width,
       sh = r.h * img.height,
-      t = Math.min(1, 900 / sw, 900 / sh);
-    c.width = Math.max(1, Math.round(sw * t));
-    c.height = Math.max(1, Math.round(sh * t));
+      tScale = Math.min(1, 900 / sw, 900 / sh);
+    c.width = Math.max(1, Math.round(sw * tScale));
+    c.height = Math.max(1, Math.round(sh * tScale));
     c.getContext('2d').drawImage(img, r.x * img.width, r.y * img.height, sw, sh, 0, 0, c.width, c.height);
     accept(r, c.toDataURL('image/jpeg', 0.78), manual);
   }
@@ -57,17 +59,17 @@ export default function Crop({ photo, box, setBox, marks, accept, error, notice,
       <div className="crop-bench">
         <div className="bench-caption">
           {receipt ? (
-            <div className="collection-feedback" role="status"><Feedback kind="collected" />{receipt}</div>
-          ) : <span><Icon name="frame" />选取题目</span>}
+            <div className="collection-feedback" role="status"><Feedback kind="collected" />{t(receipt)}</div>
+          ) : <span><Icon name="frame" />{t('选取题目')}</span>}
           <div className="crop-tools">
-            {!full && <button className="link" onClick={() => setBox(whole)}>选整张</button>}
-            {view.z > 1 && <button className="link" onClick={() => viewTo({ z: 1, x: 0, y: 0 })}>适应整页</button>}
+            {!full && <button className="link" onClick={() => setBox(whole)}>{t('选整张')}</button>}
+            {view.z > 1 && <button className="link" onClick={() => viewTo({ z: 1, x: 0, y: 0 })}>{t('适应整页')}</button>}
           </div>
         </div>
         <div className="cropstage">
           <canvas
             ref={ref}
-            aria-label="作业照片圈题区域"
+            aria-label={t('作业照片圈题区域')}
             data-ready={img ? "true" : "false"}
             onPointerDown={down}
             onPointerMove={move}
@@ -76,20 +78,20 @@ export default function Crop({ photo, box, setBox, marks, accept, error, notice,
           />
         </div>
       </div>
-      <p className="crop-guidance">{full ? '已选整张。照片里有多题时，拖一下圈出要收的那道。' : !box ? '沿用上一题的框大小。点下一题移框，或直接拖出新框。' : '拖角调大小，点题目可移框，双指可放大。'}</p>
+      <p className="crop-guidance">{full ? t('已选整张。照片里有多题时，拖一下圈出要收的那道。') : !box ? t('沿用上一题的框大小。点下一题移框，或直接拖出新框。') : t('拖角调大小，点题目可移框，双指可放大。')}</p>
       {error && (
         <p className="alert" role="alert">
-          {error}
+          {t(error)}
           {img && box?.w >= 0.015 && box?.h >= 0.015 && (
             <button className="link manual-transcript" onClick={() => useRegion(box, true)}>
-              对照选区手动填写
+              {t('对照选区手动填写')}
             </button>
           )}
         </p>
       )}
       <details className="send-notice">
-        <summary>点击解析即将{full ? '整张照片' : '框内图片'}发给豆包识别并解析，请避开姓名。</summary>
-        <p>错题本仅在本次解析请求中转发选区。若服务账户启用调用日志，图片可能按日志设置留存，合规审查记录按适用要求保留。 <a href="https://docs.volcengine.com/docs/ark/volcengine-ark-platform-terms?lang=zh" target="_blank" rel="noreferrer">查看数据条款</a></p>
+        <summary>{full ? t('点击解析即将整张照片发给豆包识别并解析，请避开姓名。') : t('点击解析即将框内图片发给豆包识别并解析，请避开姓名。')}</summary>
+        <p>{t('错题本仅在本次解析请求中转发选区。若服务账户启用调用日志，图片可能按日志设置留存，合规审查记录按适用要求保留。')} <a href="https://docs.volcengine.com/docs/ark/volcengine-ark-platform-terms?lang=zh" target="_blank" rel="noreferrer">{t('查看数据条款')}</a></p>
       </details>
       <div className="footer-act">
         <button
@@ -97,14 +99,14 @@ export default function Crop({ photo, box, setBox, marks, accept, error, notice,
           disabled={!img || region.w < 0.015 || region.h < 0.015}
           onClick={() => useRegion(region)}
         >
-          {full ? '解析整张图' : '解析框内题目'}
+          {full ? t('解析整张图') : t('解析框内题目')}
         </button>
       </div>
     </>
   );
 }
 
-function useDrawing({ img, ref, geom, view, box, showHandles, marks, tick }) {
+function useDrawing({ img, ref, geom, view, box, showHandles, marks, tick, t }) {
   useLayoutEffect(() => {
     if (!img) return;
     const c = ref.current,
@@ -132,7 +134,7 @@ function useDrawing({ img, ref, geom, view, box, showHandles, marks, tick }) {
       g.fillRect(ox + r.x * w, oy + r.y * h, 75, 19);
       g.fillStyle = 'white';
       g.font = '12px sans-serif';
-      g.fillText('已收录 ' + (i + 1), ox + r.x * w + 6, oy + r.y * h + 14);
+      g.fillText(t('已收录 {n}', { n: i + 1 }), ox + r.x * w + 6, oy + r.y * h + 14);
     });
     if (box) {
       const x = ox + box.x * w,
@@ -161,7 +163,7 @@ function useDrawing({ img, ref, geom, view, box, showHandles, marks, tick }) {
         }
       g.shadowBlur = 0;
     }
-  }, [img, box, showHandles, marks, view, tick]);
+  }, [img, box, showHandles, marks, view, tick, t]);
 }
 function gestures({ ref, geom, touches, gesture, view, viewTo, box, setBox, region }) {
   const clip = (n, min = 0, max = 1) => Math.max(min, Math.min(max, n));

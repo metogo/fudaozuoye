@@ -3,12 +3,14 @@ import { inkBounds, inkPath } from '../core/ink.js';
 
 import { arrangedPath } from '../core/arrange-ink.js';
 import InkTypeset from './InkTypeset.jsx';
+import { useUiText } from '../core/i18n.js';
 
 const Stroke = memo(function Stroke({ points, smooth }) {
   return <path d={smooth ? arrangedPath(points) : inkPath(points)} />;
 });
 
 export default function InkSheet({ strokes, arranged = [], typeset, onBegin, onStroke }) {
+  const t = useUiText();
   const active = useRef(null), frame = useRef(0);
   const { width, height } = useMemo(() => inkBounds(strokes), [strokes]);
   const [live, setLive] = useState('');
@@ -52,7 +54,7 @@ export default function InkSheet({ strokes, arranged = [], typeset, onBegin, onS
     onStroke(points);
   }
   return <svg viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="xMinYMin meet" className={'ink-sheet' + (onStroke ? ' writable' : '')}
-    aria-label={onStroke ? '手写作答白板' : '手写作答原稿'} role="img"
+    aria-label={onStroke ? t('手写作答白板') : t('手写作答原稿')} role="img"
     onPointerDown={start} onPointerMove={move} onPointerUp={finish} onPointerCancel={finish} onLostPointerCapture={finish}>
     {typeset && strokes.length > 0 ? <InkTypeset text={typeset} strokes={strokes} width={width} height={height} /> : <g fill="none" stroke="#172e28" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
       {strokes.map((stroke, index) => <Stroke key={index} points={stroke} smooth={arranged[index] === stroke} />)}

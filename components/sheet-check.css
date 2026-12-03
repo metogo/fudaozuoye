@@ -1208,6 +1208,26 @@
   color: #115f49;
 }
 
+.sheet-practice-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 7px 13px;
+  border-radius: 999px;
+  border: 1px solid #19473b;
+  background: linear-gradient(155deg, #1b4b3e 0%, #245d4d 100%);
+  color: #fffef9;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(21, 60, 49, 0.2);
+  transition: transform 0.14s ease, box-shadow 0.16s ease;
+}
+
+.sheet-practice-pill:active {
+  transform: scale(0.97);
+}
+
 .sheet-gift-pill {
   display: inline-flex;
   align-items: center;

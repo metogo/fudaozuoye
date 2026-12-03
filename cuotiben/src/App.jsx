@@ -21,6 +21,7 @@ import { fetchAuthMe, isWechatEnv, resolveNotebookAbVariant, tutorPaywallUrl, we
 import { questionEntry, newDraft, overlapsQuestion } from './core/draft.js';
 import { missingInput, questionChoices } from './core/message.js';
 import { readingSteps } from './core/solution.js';
+import { getUiLocale, t, useUiText } from './core/i18n.js';
 const names = {
   crop: '圈出一道错题',
   edit: '核对题目',
@@ -69,7 +70,7 @@ function useBack({
         }
       });
     }
-    ask({ title: '放弃本次未保存的内容？', text, cancel: '继续编辑', yes: '放弃并返回', go: fn, resume });
+    ask({ title: t('放弃本次未保存的内容？'), text: t(text), cancel: t('继续编辑'), yes: t('放弃并返回'), go: fn, resume });
   }
   function back() {
     if (modal) {
@@ -78,7 +79,7 @@ function useBack({
       return;
     }
     if (job.busy) {
-      if (['正在保存…', '正在移除…'].includes(job.busy)) return;
+      if (['正在保存…', '正在移除…', t('正在保存…'), t('正在移除…')].includes(job.busy)) return;
       job.cancel();
       notice('操作已取消，原稿已保留。');
       return;
@@ -459,10 +460,10 @@ function useFlow() {
   function openWechatGuideModal() {
     const shareUrl = window.location.href;
     ask({
-      title: '请在微信中打开错题本',
-      text: '点击下方按钮复制当前链接，发送给微信「文件传输助手」并打开，即可一键快捷登录并共享 5 题体验与会员权益。',
-      cancel: '先逛逛',
-      yes: '复制链接',
+      title: t('请在微信中打开错题本'),
+      text: t('点击下方按钮复制当前链接，发送给微信「文件传输助手」并打开，即可一键快捷登录并共享 5 题体验与会员权益。'),
+      cancel: t('先逛逛'),
+      yes: t('复制链接'),
       go: () => {
         void navigator.clipboard?.writeText(shareUrl).catch(() => {});
         notice('已复制当前链接，请粘贴到微信中打开。');
@@ -480,11 +481,16 @@ function useFlow() {
       return true;
     }
     if (err.code === 'PAY_QUOTA_EXHAUSTED') {
+      const fallbackText = t('开通会员即可无限次使用辅导作业与小逗号错题本，已收录的错题与原稿均已保留。');
+      const serverMsg = typeof err.message === 'string' && err.message.trim() ? t(err.message) : '';
+      const modalText = !serverMsg || (getUiLocale() === 'en' && /[\u4e00-\u9fff]/.test(serverMsg))
+        ? fallbackText
+        : serverMsg;
       ask({
-        title: '5 次免费体验已用完',
-        text: err.message || '开通会员即可无限次使用辅导作业与小逗号错题本，已收录的错题与原稿均已保留。',
-        cancel: '稍后再说',
-        yes: '去开通会员',
+        title: t('5 次免费体验已用完'),
+        text: modalText,
+        cancel: t('稍后再说'),
+        yes: t('去开通会员'),
         go: () => {
           window.location.assign(tutorPaywallUrl());
         },
@@ -513,7 +519,7 @@ function useFlow() {
       entry.current = null;
       setBox(null);
       nav('crop');
-      setReceipt('已收录 ' + (marks.length + 1) + ' 道');
+      setReceipt(t('已收录 {count} 道', { count: marks.length + 1 }));
     } else {
       selectSubject('all');
       home('全部');
@@ -528,10 +534,10 @@ function useFlow() {
   }
   function requestRemoval() {
     ask({
-      title: '移除这道题？',
-      text: '本题的原作答和订正记录也将移除。',
-      cancel: '保留',
-      yes: '确认移除',
+      title: t('移除这道题？'),
+      text: t('本题的原作答和订正记录也将移除。'),
+      cancel: t('保留'),
+      yes: t('确认移除'),
       go: () => job.run('正在移除…', async () => {
         await remove(d.id);
         home();
@@ -550,10 +556,11 @@ function useFlow() {
   };
 }
 export default function App() {
+  const ui = useUiText();
   const flow = useFlow();
   const { page, book, filter, selectFilter, review, pick, edit, error, back, title, job, modal, ask } = flow;
   const checking = page === 'edit' && !job.preview;
-  const pageTitle = checking ? (flow.d.img ? '修改题目' : '粘贴题目') : names[job.preview ? 'result' : page];
+  const pageTitle = ui(checking ? (flow.d.img ? '修改题目' : '粘贴题目') : names[job.preview ? 'result' : page]);
   const correctionStep = ['correct', 'compare', 'score'].indexOf(page);
   const compactHeader = page === 'review' || correctionStep >= 0;
   return (
@@ -561,14 +568,14 @@ export default function App() {
       <header hidden={compactHeader} className={page === 'home' || page === 'add' ? 'bar library-brand' : 'bar'}>
         <div className="bar-inner">
           <span className="brand-wrap">
-            <span className="brand"><img src={assetBase + 'brand/comma-idle.webp'} width="30" height="30" alt="" />小逗号</span>
-            <span className="stamp">家庭错题本</span>
+            <span className="brand"><img src={assetBase + 'brand/comma-idle.webp'} width="30" height="30" alt="" />{ui('小逗号')}</span>
+            <span className="stamp">{ui('家庭错题本')}</span>
           </span>
         </div>
       </header>
       <PhotoPicker camera={flow.camera} album={flow.album} select={flow.selectFile} />
       <main className={page === 'home' || page === 'add' ? 'library-page' : undefined}>
-        {page === 'home' && flow.receipt && <div className="collection-feedback" role="status"><Feedback kind="collected" />{flow.receipt}</div>}
+        {page === 'home' && flow.receipt && <div className="collection-feedback" role="status"><Feedback kind="collected" />{ui(flow.receipt)}</div>}
         {page === 'add' && <RecordSheet close={back} photo={pick} text={edit} />}
         {page === 'home' || page === 'add' ? (
           <Home
@@ -594,13 +601,13 @@ export default function App() {
             }
           >
             <header className={compactHeader ? 'detail-heading' : checking ? 'review-heading' : 'work-index'}>
-              <button type="button" className="page-back" aria-label="返回" title="返回" onClick={back}>
+              <button type="button" className="page-back" aria-label={ui('返回')} title={ui('返回')} onClick={back}>
                 <Icon name="back" />
               </button>
               <h1 tabIndex="-1" ref={title}>{pageTitle}</h1>
               {page === 'review' && <ReviewSettings subject={flow.d.subject} busy={Boolean(job.busy)}
                 setSubject={flow.setQuestionSubject} remove={flow.requestRemoval} />}
-              {correctionStep >= 0 && <small className="correction-progress" aria-label={`第 ${correctionStep + 1} 步，共 3 步`}>{correctionStep + 1} / 3</small>}
+              {correctionStep >= 0 && <small className="correction-progress" aria-label={ui('第 {step} 步，共 3 步', { step: correctionStep + 1 })}>{correctionStep + 1} / 3</small>}
               {!compactHeader && !checking && <StageTrack page={job.preview ? 'result' : page} />}
             </header>
             <LiveLesson job={job} lesson={flow.d.lesson} />
@@ -610,7 +617,7 @@ export default function App() {
             </fieldset>
             {job.busy && !job.preview && (
               <p className="job-state" role="status">
-                {job.busy}
+                {ui(job.busy)}
               </p>
             )}
           </section>

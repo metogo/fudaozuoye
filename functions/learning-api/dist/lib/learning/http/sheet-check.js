@@ -1,12 +1,15 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.postSheetCheck = postSheetCheck;
+const node_crypto_1 = require("node:crypto");
 const errors_1 = require("../errors");
 const sheet_check_1 = require("../providers/sheet-check");
 const question_quota_1 = require("../question-quota");
+const question_statistics_1 = require("../question-statistics");
 const request_guards_1 = require("../request-guards");
 const server_state_1 = require("../server-state");
 const quota_bridge_1 = require("../wechat/quota-bridge");
+const photo_archive_1 = require("../photo-archive");
 const sse_1 = require("./sse");
 const VALID_LEVELS = new Set(["light", "medium", "high"]);
 async function postSheetCheck(request) {
@@ -29,25 +32,60 @@ async function postSheetCheck(request) {
         await (0, question_quota_1.authorizeQuestionEntry)(form, "recognize", bytes);
         const rawTicket = form.get("entryTicket");
         let sheetFollowupToken;
+        let userId = null;
+        let entryId = null;
         if ((0, quota_bridge_1.isPaidEntryTicket)(rawTicket)) {
             const verified = (0, quota_bridge_1.verifyPaidEntryTicket)(rawTicket, "recognize", (0, question_quota_1.questionHash)(bytes));
+            userId = verified.userId;
+            entryId = verified.entryId;
             sheetFollowupToken = (0, quota_bridge_1.signSheetFollowupToken)(verified.userId, verified.entryId);
         }
+        const archive = (0, photo_archive_1.startPhotoArchive)({
+            bytes,
+            mimeType: file.type,
+            uploadType: "sheet_check",
+            productScope: "tutoring",
+            userId,
+            entryId,
+            request,
+            metadata: { reasoningLevel },
+        });
         const imageDataUrl = `data:${file.type};base64,${Buffer.from(bytes).toString("base64")}`;
         return (0, sse_1.sse)(async (send) => {
             const startedAt = Date.now();
             send("phase", { key: "reading", label: "正在扫描卷面版式与手写作答…" });
-            const { result, modelId, mode } = await (0, sheet_check_1.runSheetCheck)(imageDataUrl, reasoningLevel, request.signal, fetch, (preview) => {
-                send("item.preview", preview);
-            });
-            send("perf.phase", { key: "sheet_checked", elapsedMs: Date.now() - startedAt });
-            send("result", result);
-            send("complete", {
-                provider: "doubao",
-                modelId,
-                mode,
-                ...(sheetFollowupToken ? { sheetFollowupToken } : {}),
-            });
+            try {
+                const { result, modelId, mode } = await (0, sheet_check_1.runSheetCheck)(imageDataUrl, reasoningLevel, request.signal, fetch, (preview) => {
+                    send("item.preview", preview);
+                });
+                send("perf.phase", { key: "sheet_checked", elapsedMs: Date.now() - startedAt });
+                send("result", result);
+                if (process.env.CLOUDBASE_ENV_ID?.trim() && process.env.CLOUDBASE_APIKEY?.trim()) {
+                    void (0, question_statistics_1.sheetCheckStatisticsStore)()
+                        .record(entryId ?? (0, node_crypto_1.randomUUID)())
+                        .catch(() => { });
+                }
+                const archived = await archive.finalize({
+                    subject: result.subject,
+                    gradeBand: result.gradeBand,
+                    metadata: {
+                        itemCount: result.items.length,
+                        wrongCount: result.counts.wrong,
+                        uncertainCount: result.counts.uncertain,
+                        unansweredCount: result.counts.unanswered,
+                    },
+                });
+                send("complete", {
+                    provider: "doubao",
+                    modelId,
+                    mode,
+                    ...(sheetFollowupToken ? { sheetFollowupToken } : {}),
+                    ...(archived?.cosUrl ? { sheetImageUrl: archived.cosUrl } : {}),
+                });
+            }
+            finally {
+                void archive.finalize();
+            }
         });
     }
     catch (error) {

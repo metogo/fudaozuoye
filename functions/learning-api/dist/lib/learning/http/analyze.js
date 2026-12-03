@@ -12,6 +12,8 @@ const mock_adapter_1 = require("../providers/mock-adapter");
 const types_1 = require("../types");
 const sse_1 = require("./sse");
 const question_quota_1 = require("../question-quota");
+const quota_bridge_1 = require("../wechat/quota-bridge");
+const photo_archive_1 = require("../photo-archive");
 const errors_1 = require("../errors");
 const subjects = new Set(types_1.subjects);
 const bands = new Set(["primary", "junior", "senior"]);
@@ -36,7 +38,7 @@ async function postAnalyze(request) {
         // invalid upload is converted by this route's error boundary to a stable
         // client response instead of escaping as a rejected handler promise.
         if (stage === "recognize")
-            return await recognize(form, provider, adapter);
+            return await recognize(request, form, provider, adapter);
         if (stage === "recognize_text")
             return await recognizeText(form, provider, adapter);
         const raw = form.get("problem");
@@ -73,21 +75,54 @@ async function recognizeText(form, provider, adapter) {
         send("complete", { provider, modelId: adapter.modelId, mode: adapter.mode });
     });
 }
-async function recognize(form, provider, adapter) {
+async function recognize(request, form, provider, adapter) {
     const file = form.get("image");
     if (!(file instanceof File))
         return new Response("请先选择一道题的照片", { status: 400 });
     await (0, request_guards_1.assertImageFile)(file);
     if (adapter.mode === "demo")
         return new Response(mock_adapter_1.DEMO_CUSTOM_INPUT_UNSUPPORTED_MESSAGE, { status: 400 });
-    await (0, question_quota_1.authorizeQuestionEntry)(form, "recognize", new Uint8Array(await file.arrayBuffer()));
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    await (0, question_quota_1.authorizeQuestionEntry)(form, "recognize", bytes);
+    const rawTicket = form.get("entryTicket");
+    let userId = null;
+    let entryId = null;
+    if ((0, quota_bridge_1.isPaidEntryTicket)(rawTicket)) {
+        const verified = (0, quota_bridge_1.verifyPaidEntryTicket)(rawTicket, "recognize", (0, question_quota_1.questionHash)(bytes));
+        userId = verified.userId;
+        entryId = verified.entryId;
+    }
+    const archive = (0, photo_archive_1.startPhotoArchive)({
+        bytes,
+        mimeType: file.type,
+        uploadType: "single_question",
+        productScope: "tutoring",
+        userId,
+        entryId,
+        request,
+        metadata: { stage: "recognize" },
+    });
+    const imageDataUrl = `data:${file.type};base64,${Buffer.from(bytes).toString("base64")}`;
     return (0, sse_1.sse)(async (send) => {
         const startedAt = Date.now();
         send("phase", { key: "recognizing", label: "正在识别题干与你的作答" });
-        const imageDataUrl = `data:${file.type};base64,${Buffer.from(await file.arrayBuffer()).toString("base64")}`;
-        send("recognized", await adapter.recognizeProblem(imageDataUrl));
-        send("perf.phase", { key: "image_recognized", elapsedMs: Date.now() - startedAt });
-        send("complete", { provider, modelId: adapter.modelId, mode: adapter.mode });
+        try {
+            const recognized = await adapter.recognizeProblem(imageDataUrl);
+            send("recognized", recognized);
+            send("perf.phase", { key: "image_recognized", elapsedMs: Date.now() - startedAt });
+            await archive.finalize({
+                subject: recognized.subject,
+                gradeBand: recognized.gradeBand,
+                metadata: {
+                    confidence: recognized.confidence,
+                    hasVisualContext: Boolean(recognized.visualContext?.related),
+                },
+            });
+            send("complete", { provider, modelId: adapter.modelId, mode: adapter.mode });
+        }
+        finally {
+            void archive.finalize();
+        }
     });
 }
 function parseProblemSnapshot(value) {

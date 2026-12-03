@@ -15,7 +15,7 @@ vi.mock("@/components/step-blank", () => ({ StepBlank: () => <div>填空</div> }
 vi.mock("@/components/conversation-export", () => ({ ConversationExport: ({ onClose, messages }: { onClose: () => void; messages: ChatMessage[] }) => <div role="dialog" data-original-text={messages[0]?.text}>导出预览<button onClick={onClose}>关闭导出</button></div> }));
 vi.mock("@/components/problem-knowledge-map", () => ({ KnowledgeMapDialog: ({ onClose }: { onClose: () => void }) => <div role="dialog">知识图谱页面<button onClick={onClose}>关闭图谱</button></div> }));
 import { LearningChat } from "@/components/learning-chat";
-import { UiLanguageProvider } from "@/components/ui-language";
+import { UiLanguageProvider, UiLanguageSwitch } from "@/components/ui-language";
 import { UI_LOCALE_KEY } from "@/lib/ui-copy";
 import { homeExamples } from "@/lib/browser/home-examples";
 
@@ -226,25 +226,30 @@ describe("LearningChat", () => { beforeEach(() => { Object.defineProperty(global
    } finally { cleanup(); fetchSpy.mockRestore(); }
  });
  it("首页校验文件、选择推理强度并发送文本题目", () => { const p = { ...base, onFile: vi.fn(), onReasoningLevel: vi.fn(), onSend: vi.fn() }; render(<LearningChat {...p}/>); fireEvent.click(screen.getByRole("button", { name: /轻度/ })); expect(p.onReasoningLevel).toHaveBeenCalledWith("light"); const file = new File(["x"], "a.txt", { type: "text/plain" }); fireEvent.change(screen.getByLabelText("从相册选择题目"), { target: { files: [file] } }); expect(screen.getAllByText("请选择图片文件")).toHaveLength(2); fireEvent.change(screen.getByLabelText("输入题目或问题"), { target: { value: "x+1=2" } }); fireEvent.submit(screen.getByLabelText("输入题目或问题").closest("form")!); expect(p.onSend).toHaveBeenCalledWith("x+1=2"); });
- it("中英入口只在首页显示，进入对话和返回首页不丢失语言选择", () => {
+ it("首页顶栏不展示中英开关，语言切换后进入对话和返回首页不丢失语言选择", () => {
    localStorage.removeItem(UI_LOCALE_KEY);
-   const page = (props: Partial<ComponentProps<typeof LearningChat>> = {}) => <UiLanguageProvider><LearningChat {...base} {...props}/></UiLanguageProvider>;
+   const page = (props: Partial<ComponentProps<typeof LearningChat>> = {}, showSwitch = true) => (
+     <UiLanguageProvider>
+       {showSwitch && <UiLanguageSwitch/>}
+       <LearningChat {...base} {...props}/>
+     </UiLanguageProvider>
+   );
    const view = render(page());
-   expect(screen.getByRole("group", { name: "界面语言" })).not.toBeNull();
    expect(screen.getByText("专注作业").closest("header")).not.toBeNull();
+   expect(screen.getByText("专注作业").closest("header")?.querySelector(".ui-language-switch")).toBeNull();
    fireEvent.click(screen.getByRole("button", { name: "English interface" }));
    expect(screen.getByText("Comma").closest("header")).not.toBeNull();
    const messages: ChatMessage[] = [{ id: "question", role: "user", kind: "user", text: "中文题目不应被翻译", status: "complete", createdAt: new Date().toISOString() }];
-   view.rerender(page({ messages, busy: true }));
+   view.rerender(page({ messages, busy: true }, false));
    expect(screen.queryByRole("group", { name: /界面语言|Interface language/ })).toBeNull();
    expect(screen.queryByText("Comma")).toBeNull();
-   view.rerender(page({ messages, session }));
+   view.rerender(page({ messages, session }, false));
    expect(screen.queryByRole("button", { name: "English interface" })).toBeNull();
    expect(screen.getByRole("button", { name: "Export PDF" })).not.toBeNull();
    fireEvent.click(screen.getByRole("button", { name: "View original question" }));
    expect(screen.getByText("中文题目不应被翻译")).not.toBeNull();
    expect(localStorage.getItem(UI_LOCALE_KEY)).toBe("en");
-   view.rerender(page());
+   view.rerender(page({}, true));
    expect(screen.getByRole("button", { name: "English interface" }).getAttribute("aria-pressed")).toBe("true");
    fireEvent.click(screen.getByRole("button", { name: "中文界面" }));
    expect(screen.getByRole("group", { name: "界面语言" })).not.toBeNull();

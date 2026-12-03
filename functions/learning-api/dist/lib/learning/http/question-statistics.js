@@ -8,11 +8,19 @@ const question_statistics_1 = require("../question-statistics");
 const errors_1 = require("../errors");
 const headers = { "Cache-Control": "no-store" };
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-function statisticsHandlers(getStore = question_statistics_1.questionStatisticsStore) {
+function statisticsHandlers(getStore = question_statistics_1.questionStatisticsStore, getSheetStore) {
+    const resolveSheetStore = getSheetStore ?? (getStore === question_statistics_1.questionStatisticsStore ? question_statistics_1.sheetCheckStatisticsStore : undefined);
     return {
         async get() {
             try {
-                return Response.json({ total: await getStore().total() }, { headers });
+                const totalPromise = getStore().total();
+                const sheetTotalPromise = resolveSheetStore
+                    ? resolveSheetStore().total().catch(() => null)
+                    : Promise.resolve(null);
+                const [total, sheetTotal] = await Promise.all([totalPromise, sheetTotalPromise]);
+                return Response.json(typeof sheetTotal === "number" && Number.isSafeInteger(sheetTotal) && sheetTotal >= 0
+                    ? { total, sheetTotal }
+                    : { total }, { headers });
             }
             catch (error) {
                 return unavailable(error);

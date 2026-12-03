@@ -138,10 +138,14 @@ async function admitPaidAbQuestion(input) {
         });
         return {
             entryTicket,
-            deductSource: ent.isMember ? "membership" : "free",
+            deductSource: ent.isPaidMember ? "membership" : ent.isTrial ? "trial" : ent.isMember ? "membership" : "free",
             entitlement: {
                 isMember: ent.isMember,
+                isPaidMember: Boolean(ent.isPaidMember),
+                isTrial: Boolean(ent.isTrial),
                 membershipExpiresAt: ent.membershipExpiresAt,
+                trialExpiresAt: ent.trialExpiresAt ?? null,
+                trialDaysRemaining: ent.trialDaysRemaining ?? 0,
                 freeQuotaTotal: ent.freeQuotaTotal,
                 freeQuotaUsed: ent.freeQuotaUsed,
                 freeQuotaRemaining: ent.freeQuotaRemaining,
@@ -164,7 +168,7 @@ async function admitPaidAbQuestion(input) {
         if (row.reason === "ENTRY_MISMATCH") {
             throw new errors_1.ServiceError("题目已变化，请重新发题。", 409, "QUESTION_ENTRY_CHANGED");
         }
-        throw new errors_1.ServiceError(`${row.free_quota_total} 次免费体验已用完，开通会员即可无限次辅导解题与使用错题本。已打开的题目仍可继续学习。`, 402, "PAY_QUOTA_EXHAUSTED");
+        throw new errors_1.ServiceError(`7 天免费试用及 ${row.free_quota_total} 次免费体验均已用完，开通会员即可无限次辅导解题与使用错题本。已打开的题目仍可继续学习。`, 402, "PAY_QUOTA_EXHAUSTED");
     }
     const entryTicket = signPaidEntryTicket({
         userId: auth.user.id,
@@ -173,12 +177,27 @@ async function admitPaidAbQuestion(input) {
         scope: input.productScope,
         expires: Date.now() + 2 * DAY_MS,
     });
+    const trialExpiresAt = row.trial_expires_at ?? auth.entitlement.trialExpiresAt ?? null;
+    const trialExpiresMs = trialExpiresAt ? Date.parse(trialExpiresAt) : NaN;
+    const isTrial = typeof row.is_trial === "boolean"
+        ? row.is_trial
+        : row.deduct_source === "trial";
+    const isPaidMember = typeof row.is_paid_member === "boolean"
+        ? row.is_paid_member
+        : Boolean(row.is_member) && !isTrial;
+    const trialDaysRemaining = isTrial && Number.isFinite(trialExpiresMs) && trialExpiresMs > Date.now()
+        ? Math.max(1, Math.ceil((trialExpiresMs - Date.now()) / DAY_MS))
+        : 0;
     return {
         entryTicket,
         deductSource: row.deduct_source ?? "free",
         entitlement: {
             isMember: Boolean(row.is_member),
+            isPaidMember,
+            isTrial,
             membershipExpiresAt: row.membership_expires_at,
+            trialExpiresAt,
+            trialDaysRemaining,
             freeQuotaTotal: Number(row.free_quota_total) || 5,
             freeQuotaUsed: Number(row.free_quota_used) || 0,
             freeQuotaRemaining: Number(row.free_quota_remaining) || 0,

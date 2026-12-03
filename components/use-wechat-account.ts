@@ -238,8 +238,13 @@ export function useWechatAccount(
         ? { ...prev, ...partial }
         : {
             isMember: Boolean(partial.isMember),
+            isPaidMember: partial.isPaidMember ?? Boolean(partial.isMember && !partial.isTrial),
+            isTrial: Boolean(partial.isTrial),
             isLifetime: Boolean(partial.isLifetime),
             membershipExpiresAt: partial.membershipExpiresAt ?? null,
+            trialStartedAt: partial.trialStartedAt ?? null,
+            trialExpiresAt: partial.trialExpiresAt ?? null,
+            trialDaysRemaining: partial.trialDaysRemaining ?? 0,
             freeQuotaTotal: partial.freeQuotaTotal ?? 5,
             freeQuotaUsed: partial.freeQuotaUsed ?? 0,
             freeQuotaRemaining: partial.freeQuotaRemaining ?? 5,

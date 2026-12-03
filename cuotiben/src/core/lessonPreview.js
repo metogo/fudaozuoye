@@ -1,3 +1,5 @@
+import { t } from './i18n.js';
+
 // Expose only lesson fields already received. Leave a partial escape sequence
 // for the next delta so neither JSON punctuation nor broken Unicode is shown.
 const stringBody = /^"((?:[^"\\\x00-\x1f]|\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4}))*)(")?/u;
@@ -35,8 +37,8 @@ export function lessonPreview(raw) {
       const field = readString(source);
       if (!field) break;
       if (key[1] === 'hint') preview.hint = field.value;
-      if (key[1] === 'answer' && field.value) detail.push('答案 · ' + field.value);
-      if (key[1] === 'check' && field.value) detail.push('自检 · ' + field.value);
+      if (key[1] === 'answer' && field.value) detail.push(t('答案 · ') + field.value);
+      if (key[1] === 'check' && field.value) detail.push(t('自检 · ') + field.value);
       if (!field.closed) break;
       source = source.slice(field.length).trimStart();
     }

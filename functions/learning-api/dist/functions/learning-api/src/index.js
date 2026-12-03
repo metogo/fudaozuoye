@@ -52,6 +52,9 @@ const knowledge_map_1 = require("../../../lib/learning/http/knowledge-map");
 const node_practice_1 = require("../../../lib/learning/http/node-practice");
 const knowledge_connection_1 = require("../../../lib/learning/http/knowledge-connection");
 const sheet_check_1 = require("../../../lib/learning/http/sheet-check");
+const practice_sheet_1 = require("../../../lib/learning/http/practice-sheet");
+const feedback_1 = require("../../../lib/learning/http/feedback");
+const notebook_store_1 = require("../../../lib/learning/http/notebook-store");
 const verify_1 = require("../../../lib/learning/http/verify");
 const question_statistics_1 = require("../../../lib/learning/http/question-statistics");
 const wechat_auth_1 = require("../../../lib/learning/http/wechat-auth");
@@ -91,6 +94,14 @@ const routes = {
     "POST /learning/node-practice": node_practice_1.postNodePractice,
     "POST /learning/knowledge-connection": knowledge_connection_1.postKnowledgeConnection,
     "POST /learning/sheet-check": sheet_check_1.postSheetCheck,
+    "POST /learning/practice-sheet": practice_sheet_1.postPracticeSheet,
+    "POST /feedback": feedback_1.postFeedback,
+    "GET /notebook/items": notebook_store_1.getNotebookItems,
+    "GET /notebook/items/detail": notebook_store_1.getNotebookItemDetail,
+    "POST /notebook/items": notebook_store_1.postNotebookItems,
+    "POST /notebook/items/attempt": notebook_store_1.postNotebookAttempt,
+    "POST /notebook/items/subject": notebook_store_1.postNotebookSubject,
+    "POST /notebook/items/delete": notebook_store_1.postNotebookDelete,
 };
 exports.main = (0, node_http_1.createServer)((request, response) => {
     void handle(request, response);

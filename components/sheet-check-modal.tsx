@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { learningApiUrl } from "@/lib/learning/api-url";
+import { QUESTION_STATISTICS_CHANGED } from "@/lib/learning/question-count-client";
 import { readSseResponse } from "@/lib/learning/client-sse";
 import {
   fetchDemoSheetFile,
@@ -25,9 +26,14 @@ import type {
   SheetCheckResult,
   SheetCheckStatus,
 } from "@/lib/learning/sheet-check";
+import type {
+  PracticeSheetDifficulty,
+  PracticeSheetSourceItem,
+} from "@/lib/learning/practice-sheet";
 import type { ReasoningLevel } from "@/lib/learning/types";
 import { CameraIcon, CloseIcon, ImageIcon } from "./icons";
 import { RichLearningText } from "./lazy-rich-learning-text";
+import { useUiLocale, useUiText } from "./ui-language";
 import "./sheet-check.css";
 
 export interface SheetCheckModalProps {
@@ -41,6 +47,14 @@ export interface SheetCheckModalProps {
     meta?: { itemId: string; followupToken?: string | null },
   ) => Promise<boolean | void> | void;
   onTutorDiagramQuestion: (sheetFile: File, itemNumber: string, itemId?: string) => void;
+  onOpenPracticeSheet?: (payload: {
+    items: PracticeSheetSourceItem[];
+    initialSelectedIds?: string[];
+    subject: SheetCheckResult["subject"];
+    gradeBand: SheetCheckResult["gradeBand"];
+    initialDifficulty: PracticeSheetDifficulty;
+  }) => void;
+  onOpenFeedback?: () => void;
   onClose: () => void;
 }
 
@@ -94,9 +108,10 @@ const AMBIENT_SCAN_PULSES = [
 
 const NOTEBOOK_URL = `${process.env.NEXT_PUBLIC_BASE_PATH || ""}/cuotiben/`;
 
-function formatQuestionNumber(raw: string): string {
+function formatQuestionNumber(raw: string, locale: "zh" | "en" = "zh"): string {
   const clean = raw.trim();
-  if (!clean) return "题目";
+  if (!clean) return locale === "en" ? "Question" : "题目";
+  if (locale === "en") return /^Q\d/i.test(clean) ? clean : `Q${clean.replace(/^第|题$/g, "").trim()}`;
   if (/^第.+题$/.test(clean)) return clean;
   return `第 ${clean} 题`;
 }
@@ -109,8 +124,12 @@ export function SheetCheckModal({
   admitImage,
   onTutorTextQuestion,
   onTutorDiagramQuestion,
+  onOpenPracticeSheet,
+  onOpenFeedback,
   onClose,
 }: SheetCheckModalProps) {
+  const t = useUiText();
+  const locale = useUiLocale();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const abortRef = useRef<AbortController | null>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
@@ -149,7 +168,8 @@ export function SheetCheckModal({
     initialSession?.savedNotebookIds ?? [],
   );
   const [followupToken, setFollowupToken] = useState<string | null>(initialSession?.followupToken ?? null);
-  const [followupUsed, setFollowupUsed] = useState(initialSession?.followupUsed ?? false);
+  const [followupUsed, setFollowupUsed] = useState<boolean>(initialSession?.followupUsed ?? false);
+  const [sheetImageUrl, setSheetImageUrl] = useState<string | null>(initialSession?.sheetImageUrl ?? null);
 
   const [filter, setFilter] = useState<FilterKey>("all");
   const [expandedCorrectIds, setExpandedCorrectIds] = useState<Record<string, boolean>>({});
@@ -180,6 +200,7 @@ export function SheetCheckModal({
         activeItemId: patch.activeItemId !== undefined ? patch.activeItemId : initialSession?.activeItemId ?? null,
         followupToken: patch.followupToken !== undefined ? patch.followupToken : followupToken,
         followupUsed: patch.followupUsed !== undefined ? patch.followupUsed : followupUsed,
+        sheetImageUrl: patch.sheetImageUrl !== undefined ? patch.sheetImageUrl : sheetImageUrl,
       });
     },
     [
@@ -194,6 +215,7 @@ export function SheetCheckModal({
       initialSession?.activeItemId,
       followupToken,
       followupUsed,
+      sheetImageUrl,
     ],
   );
 
@@ -361,6 +383,7 @@ export function SheetCheckModal({
       let received: SheetCheckResult | null = null;
       let nextModelId = "doubao-sheet-check";
       let nextFollowupToken: string | null = null;
+      let nextSheetImageUrl: string | null = null;
       await readSseResponse(response, (event, data) => {
         if (event === "phase" && data && typeof (data as { label?: string }).label === "string") {
           setProgressLabel((data as { label: string }).label);
@@ -376,17 +399,20 @@ export function SheetCheckModal({
           enqueueChip({
             kind: "item",
             status: preview.status,
-            label: `${formatQuestionNumber(preview.number)} · ${
-              preview.errorTag ? preview.errorTag : (LIVE_STATUS_LABELS[preview.status] ?? "已检出")
+            label: `${formatQuestionNumber(preview.number, locale)} · ${
+              preview.errorTag ? preview.errorTag : t(LIVE_STATUS_LABELS[preview.status] ?? "已检出")
             }`,
           });
         } else if (event === "result") {
           received = data as SheetCheckResult;
         } else if (event === "complete" && data && typeof data === "object") {
-          const payload = data as { modelId?: string; sheetFollowupToken?: string };
+          const payload = data as { modelId?: string; sheetFollowupToken?: string; sheetImageUrl?: string };
           if (typeof payload.modelId === "string" && payload.modelId.trim()) nextModelId = payload.modelId.trim();
           if (typeof payload.sheetFollowupToken === "string" && payload.sheetFollowupToken.trim()) {
             nextFollowupToken = payload.sheetFollowupToken.trim();
+          }
+          if (typeof payload.sheetImageUrl === "string" && payload.sheetImageUrl.trim()) {
+            nextSheetImageUrl = payload.sheetImageUrl.trim();
           }
         }
       });
@@ -397,12 +423,14 @@ export function SheetCheckModal({
       }
       clearLiveChips();
       setResult(received);
+      window.dispatchEvent(new Event(QUESTION_STATISTICS_CHANGED));
       setModelId(nextModelId);
       setTutoredItemIds([]);
       setOverriddenCorrectIds([]);
       setSavedNotebookIds([]);
       setFollowupToken(nextFollowupToken);
       setFollowupUsed(false);
+      setSheetImageUrl(nextSheetImageUrl);
       setPhase("done");
       syncSessionUp({
         file: activeFile,
@@ -415,6 +443,7 @@ export function SheetCheckModal({
         activeItemId: null,
         followupToken: nextFollowupToken,
         followupUsed: false,
+        sheetImageUrl: nextSheetImageUrl,
       });
     } catch (error) {
       clearLiveChips();
@@ -544,6 +573,7 @@ export function SheetCheckModal({
       const outcome = await saveSheetItemsToNotebook(itemsToSave, {
         subject: result.subject,
         modelId,
+        sheetImageUrl,
       });
       const merged = Array.from(new Set([...savedNotebookIds, ...outcome.savedIds]));
       setSavedNotebookIds(merged);
@@ -613,16 +643,20 @@ export function SheetCheckModal({
   const showComplimentaryBadge = !isMember && Boolean(followupToken) && !followupUsed;
 
   const effectiveSummary = effectiveCounts
-    ? `本页共核对 ${effectiveCounts.total} 题：${effectiveCounts.correct} 题答对，${effectiveCounts.wrong} 题需订正${
-        effectiveCounts.uncertain ? `，${effectiveCounts.uncertain} 题待核对` : ""
-      }${effectiveCounts.unanswered ? `，${effectiveCounts.unanswered} 题未作答` : ""}。`
+    ? locale === "en"
+      ? `${effectiveCounts.total} checked: ${effectiveCounts.correct} correct, ${effectiveCounts.wrong} to fix${
+          effectiveCounts.uncertain ? `, ${effectiveCounts.uncertain} to verify` : ""
+        }${effectiveCounts.unanswered ? `, ${effectiveCounts.unanswered} blank` : ""}.`
+      : `本页共核对 ${effectiveCounts.total} 题：${effectiveCounts.correct} 题答对，${effectiveCounts.wrong} 题需订正${
+          effectiveCounts.uncertain ? `，${effectiveCounts.uncertain} 题待核对` : ""
+        }${effectiveCounts.unanswered ? `，${effectiveCounts.unanswered} 题未作答` : ""}。`
     : result?.summary ?? "";
 
   return createPortal(
     <dialog
       ref={dialogRef}
       className={`sheet-check-dialog ${phase === "checking" ? "sheet-check-dialog--scanning" : ""}`}
-      aria-label="整页批改"
+      aria-label={t("整页批改")}
       tabIndex={-1}
       onCancel={(event) => {
         event.preventDefault();
@@ -636,17 +670,17 @@ export function SheetCheckModal({
       <div className="sheet-check-shell">
         <header className={`sheet-check-header ${phase === "checking" ? "sheet-check-header--immersive" : ""}`}>
           <div className="sheet-check-header__title">
-            <span className="sheet-check-title">整页批改</span>
-            <span className="sheet-check-beta-pill">内测</span>
+            <span className="sheet-check-title">{t("整页批改")}</span>
+            <span className="sheet-check-beta-pill">{t("内测")}</span>
           </div>
-          <button type="button" className="sheet-check-close" onClick={close} aria-label="关闭整页批改">
+          <button type="button" className="sheet-check-close" onClick={close} aria-label={t("关闭整页批改")}>
             <CloseIcon className="h-5 w-5" />
           </button>
         </header>
 
         <input
           ref={cameraInputRef}
-          aria-label="拍摄整页作业"
+          aria-label={t("拍摄整页作业")}
           type="file"
           accept="image/*"
           capture="environment"
@@ -659,7 +693,7 @@ export function SheetCheckModal({
         />
         <input
           ref={albumInputRef}
-          aria-label="从相册选择整页卷子"
+          aria-label={t("从相册选择整页卷子")}
           type="file"
           accept="image/*"
           className="sr-only"
@@ -675,7 +709,7 @@ export function SheetCheckModal({
             {previewUrl && (
               <>
                 <img src={previewUrl} alt="" aria-hidden="true" className="sheet-scan-backdrop" />
-                <img src={previewUrl} alt="正在批改的整页试卷" className="sheet-scan-sheet" />
+                <img src={previewUrl} alt={t("正在批改的整页试卷")} className="sheet-scan-sheet" />
               </>
             )}
 
@@ -738,25 +772,25 @@ export function SheetCheckModal({
                             ? "○"
                             : "?"}
                   </span>
-                  <span className="sheet-pop-chip__text">{chip.label}</span>
+                  <span className="sheet-pop-chip__text">{chip.kind === "ambient" ? t(chip.label) : chip.label}</span>
                 </div>
               ))}
             </div>
 
             <div className="sheet-scan-dock">
               {livePreviews.length > 0 && (
-                <div className="sheet-live-tray" aria-label="实时批改清单">
+                <div className="sheet-live-tray" aria-label={t("实时批改清单")}>
                   <div className="sheet-live-tray__head">
-                    <span>实时批改清单</span>
+                    <span>{t("实时批改清单")}</span>
                     <span className="sheet-live-tray__tallies">
                       {livePreviews.filter((p) => p.status === "wrong").length > 0 && (
                         <em className="is-wrong">
-                          ✕ {livePreviews.filter((p) => p.status === "wrong").length} 错
+                          ✕ {t("{count} 错", { count: livePreviews.filter((p) => p.status === "wrong").length })}
                         </em>
                       )}
                       {livePreviews.filter((p) => p.status === "correct").length > 0 && (
                         <em className="is-correct">
-                          ✓ {livePreviews.filter((p) => p.status === "correct").length} 对
+                          ✓ {t("{count} 对", { count: livePreviews.filter((p) => p.status === "correct").length })}
                         </em>
                       )}
                     </span>
@@ -767,14 +801,14 @@ export function SheetCheckModal({
                         <span className="sheet-live-row__mark" aria-hidden="true">
                           {p.status === "correct" ? "✓" : p.status === "wrong" ? "✕" : p.status === "unanswered" ? "○" : "?"}
                         </span>
-                        <span className="sheet-live-row__num">{formatQuestionNumber(p.number)}</span>
+                        <span className="sheet-live-row__num">{formatQuestionNumber(p.number, locale)}</span>
                         {p.errorTag && <span className="sheet-live-row__tag">{p.errorTag}</span>}
                         <span className="sheet-live-row__detail">
                           {p.status === "wrong" && p.studentAnswer && p.expectedAnswer
                             ? `${p.studentAnswer} → ${p.expectedAnswer}`
                             : p.status === "unanswered"
-                              ? "未作答"
-                              : p.studentAnswer || LIVE_STATUS_LABELS[p.status]}
+                              ? t("未作答")
+                              : p.studentAnswer || t(LIVE_STATUS_LABELS[p.status])}
                         </span>
                       </div>
                     ))}
@@ -786,15 +820,15 @@ export function SheetCheckModal({
                   <span className="sheet-scan-dock__pulse" aria-hidden="true" />
                   <div className="sheet-scan-dock__copy">
                     <p className="sheet-scan-dock__title">
-                      {liveCount > 0 ? `已实时核对 ${liveCount} 道题，继续扫描中…` : progressLabel}
+                      {liveCount > 0 ? t("已实时核对 {count} 道题，继续扫描中…", { count: liveCount }) : t(progressLabel)}
                     </p>
                     <p className="sheet-scan-dock__sub">
-                      {liveCount > 0 ? "整页识别完成后将汇总错题、错因标签与讲题入口" : "正在逐题识别题干、手写作答与卷面位置"}
+                      {liveCount > 0 ? t("整页识别完成后将汇总错题、错因标签与讲题入口") : t("正在逐题识别题干、手写作答与卷面位置")}
                     </p>
                   </div>
                 </div>
                 <button type="button" className="sheet-scan-dock__cancel" onClick={cancelChecking}>
-                  取消
+                  {t("取消")}
                 </button>
               </div>
             </div>
@@ -805,12 +839,12 @@ export function SheetCheckModal({
               <section className="sheet-idle-stage">
                 <div className="sheet-idle-hero">
                   <h2 className="sheet-idle-h1">
-                    拍一页作业，
+                    {t("拍一页作业，")}
                     <br />
-                    <em>红笔</em>秒出对错。
+                    <em>{t("红笔")}</em>{t("秒出对错。")}
                   </h2>
                   <p className="sheet-idle-sub">
-                    错题自动归类提炼错因，点哪题小逗号就讲哪题。
+                    {t("错题自动归类提炼错因，点哪题小逗号就讲哪题。")}
                   </p>
                 </div>
 
@@ -825,30 +859,30 @@ export function SheetCheckModal({
                   >
                     <div className="sheet-idle-paper__scan" aria-hidden="true" />
                     <div className="sheet-idle-paper__head">
-                      <span>四年级数学 · 批阅预览</span>
-                      <span>3 对 · 2 错 · 1 空</span>
+                      <span>{t("四年级数学 · 批阅预览")}</span>
+                      <span>{t("3 对 · 2 错 · 1 空")}</span>
                     </div>
                     <div className="sheet-idle-paper__row">
                       <span className="sheet-idle-paper__math">
                         (1) 36 + 48 = <span className="sheet-idle-paper__hw">84</span>
                       </span>
-                      <span className="sheet-idle-pin sheet-idle-pin--ok">✓ 正确</span>
+                      <span className="sheet-idle-pin sheet-idle-pin--ok">✓ {t("正确")}</span>
                     </div>
                     <div className="sheet-idle-paper__row">
                       <span className="sheet-idle-paper__math">
                         (3) 9 × 7 = <span className="sheet-idle-paper__hw is-wrong">56</span>
                       </span>
-                      <span className="sheet-idle-pin sheet-idle-pin--err">✕ 口诀混淆</span>
+                      <span className="sheet-idle-pin sheet-idle-pin--err">✕ {t("口诀混淆")}</span>
                     </div>
                     <div className="sheet-idle-paper__row">
                       <span className="sheet-idle-paper__math">
                         7. 25×(40+4) = <span className="sheet-idle-paper__hw is-wrong">1004</span>
                       </span>
-                      <span className="sheet-idle-pin sheet-idle-pin--err">✕ 漏乘 4</span>
+                      <span className="sheet-idle-pin sheet-idle-pin--err">✕ {t("漏乘 4")}</span>
                     </div>
                     <div className="sheet-idle-paper__row">
-                      <span className="sheet-idle-paper__math">9. 分粉笔应用题…</span>
-                      <span className="sheet-idle-pin sheet-idle-pin--empty">○ 未作答</span>
+                      <span className="sheet-idle-paper__math">{t("9. 分粉笔应用题…")}</span>
+                      <span className="sheet-idle-pin sheet-idle-pin--empty">○ {t("未作答")}</span>
                     </div>
                   </div>
                   <button
@@ -858,7 +892,7 @@ export function SheetCheckModal({
                     onClick={() => void handleTryDemoSheet()}
                   >
                     <span className="sheet-idle-demo-pill__dot" aria-hidden="true" />
-                    <span>{demoLoading ? "正在准备样卷…" : "手边没卷子？试批这张样卷 →"}</span>
+                    <span>{demoLoading ? t("正在准备样卷…") : t("手边没卷子？试批这张样卷 →")}</span>
                   </button>
                 </div>
 
@@ -870,8 +904,8 @@ export function SheetCheckModal({
                     onClick={() => cameraInputRef.current?.click()}
                   >
                     <span className="sheet-idle-camera-card__copy">
-                      <span className="sheet-idle-camera-card__title">拍摄整页作业</span>
-                      <span className="sheet-idle-camera-card__sub">竖直平拍 · 横向自动提示摆正</span>
+                      <span className="sheet-idle-camera-card__title">{t("拍摄整页作业")}</span>
+                      <span className="sheet-idle-camera-card__sub">{t("竖直平拍 · 横向自动提示摆正")}</span>
                     </span>
                     <span className="sheet-idle-camera-card__lens" aria-hidden="true">
                       <CameraIcon className="h-6 w-6" />
@@ -884,12 +918,12 @@ export function SheetCheckModal({
                     onClick={() => albumInputRef.current?.click()}
                   >
                     <ImageIcon className="h-[18px] w-[18px]" />
-                    <span>从相册选择卷子照片</span>
+                    <span>{t("从相册选择卷子照片")}</span>
                   </button>
 
                   <div className="sheet-idle-foot">
-                    {!isMember && <span className="sheet-idle-foot__gift">✦ 赠 1 题免费精讲</span>}
-                    <span>字迹模糊保守标「待核对」</span>
+                    {!isMember && <span className="sheet-idle-foot__gift">{t("✦ 赠 1 题免费精讲")}</span>}
+                    <span>{t("字迹模糊保守标「待核对」")}</span>
                   </div>
                 </div>
               </section>
@@ -899,15 +933,15 @@ export function SheetCheckModal({
               <section className="sheet-prep-stage">
                 <div className="sheet-prep-card">
                   <div className="sheet-prep-head">
-                    <h3>调整卷面方向与批改范围</h3>
-                    <p>{prepReason || "摆正卷面或分半页扫描，可显著提升手写识别准确度。"}</p>
+                    <h3>{t("调整卷面方向与批改范围")}</h3>
+                    <p>{prepReason ? t(prepReason) : t("摆正卷面或分半页扫描，可显著提升手写识别准确度。")}</p>
                   </div>
 
                   <div className="sheet-prep-preview-wrap">
                     <div className={`sheet-prep-preview sheet-prep-preview--band-${cropBand}`}>
                       <img
                         src={previewUrl}
-                        alt="待调整的试卷照片"
+                        alt={t("待调整的试卷照片")}
                         style={{ transform: `rotate(${rotationDeg}deg)` }}
                       />
                       {cropBand !== "full" && (
@@ -922,10 +956,12 @@ export function SheetCheckModal({
                       className="sheet-prep-rotate-btn"
                       onClick={() => setRotationDeg((deg) => (((deg + 90) % 360) as SheetRotationDeg))}
                     >
-                      ↻ 向右旋转 90°{rotationDeg > 0 ? `（已转 ${rotationDeg}°）` : ""}
+                      {rotationDeg > 0
+                        ? t("↻ 向右旋转 90°（已转 {deg}°）", { deg: rotationDeg })
+                        : t("↻ 向右旋转 90°")}
                     </button>
 
-                    <div className="sheet-prep-bands" role="radiogroup" aria-label="批改范围">
+                    <div className="sheet-prep-bands" role="radiogroup" aria-label={t("批改范围")}>
                       {(
                         [
                           { key: "full", label: "整页批改" },
@@ -941,7 +977,7 @@ export function SheetCheckModal({
                           className={`sheet-prep-band-btn ${cropBand === band.key ? "is-active" : ""}`}
                           onClick={() => setCropBand(band.key)}
                         >
-                          {band.label}
+                          {t(band.label)}
                         </button>
                       ))}
                     </div>
@@ -953,14 +989,14 @@ export function SheetCheckModal({
                       className="sheet-btn-primary"
                       onClick={() => void runCheck(sheetFile, { rotationDeg, cropBand })}
                     >
-                      开始整页批改 →
+                      {t("开始整页批改 →")}
                     </button>
                     <button
                       type="button"
                       className="sheet-btn-secondary"
                       onClick={() => setPhase(result ? "done" : "idle")}
                     >
-                      返回
+                      {t("返回")}
                     </button>
                   </div>
                 </div>
@@ -971,28 +1007,28 @@ export function SheetCheckModal({
               <section className="sheet-error-stage">
                 {previewUrl && (
                   <div className="sheet-error-photo">
-                    <img src={previewUrl} alt="已拍摄的作业照片" />
+                    <img src={previewUrl} alt={t("已拍摄的作业照片")} />
                   </div>
                 )}
                 <div className="sheet-error-card">
-                  <p className="sheet-error-title">这次整页批改没有完成</p>
-                  <p className="sheet-error-text">{errorMessage}</p>
+                  <p className="sheet-error-title">{t("这次整页批改没有完成")}</p>
+                  <p className="sheet-error-text">{t(errorMessage)}</p>
                   <div className="sheet-error-actions">
                     {sheetFile && (
                       <button type="button" className="sheet-btn-primary" onClick={() => void runCheck(sheetFile)}>
-                        用原照片重试
+                        {t("用原照片重试")}
                       </button>
                     )}
                     {sheetFile && (
                       <button type="button" className="sheet-btn-secondary" onClick={openPrepAdjust}>
-                        旋转方向 / 仅扫半页重试
+                        {t("旋转方向 / 仅扫半页重试")}
                       </button>
                     )}
                     <button type="button" className="sheet-btn-secondary" onClick={() => cameraInputRef.current?.click()}>
-                      重新拍摄
+                      {t("重新拍摄")}
                     </button>
                     <button type="button" className="sheet-btn-secondary" onClick={() => albumInputRef.current?.click()}>
-                      换一张相册照片
+                      {t("换一张相册照片")}
                     </button>
                   </div>
                 </div>
@@ -1007,24 +1043,53 @@ export function SheetCheckModal({
                   <div className="sheet-report-hero__top">
                     <div className="sheet-report-hero__left">
                       <span className="sheet-report-eyebrow">
-                        {SUBJECT_NAMES[result.subject] ?? "全科"} · 批阅报告 · 共 {effectiveCounts.total} 题
+                        {t("{subject} · 批阅报告 · 共 {total} 题", {
+                          subject: t(SUBJECT_NAMES[result.subject] ?? "全科"),
+                          total: effectiveCounts.total,
+                        })}
                       </span>
                       <h2 className="sheet-report-headline">
                         {effectiveCounts.wrong > 0 ? (
-                          <>
-                            发现{" "}
-                            <span className="sheet-report-num sheet-report-num--wrong">
-                              {effectiveCounts.wrong}
-                            </span>{" "}
-                            处需订正
-                          </>
+                          locale === "en" ? (
+                            <>
+                              <span className="sheet-report-num sheet-report-num--wrong">
+                                {effectiveCounts.wrong}
+                              </span>{" "}
+                              {effectiveCounts.wrong === 1 ? "item to fix" : "items to fix"}
+                            </>
+                          ) : (
+                            <>
+                              发现{" "}
+                              <span className="sheet-report-num sheet-report-num--wrong">
+                                {effectiveCounts.wrong}
+                              </span>{" "}
+                              处需订正
+                            </>
+                          )
                         ) : attentionCount > 0 ? (
+                          locale === "en" ? (
+                            <>
+                              <span className="sheet-report-num sheet-report-num--attention">
+                                {attentionCount}
+                              </span>{" "}
+                              to verify or blank
+                            </>
+                          ) : (
+                            <>
+                              有{" "}
+                              <span className="sheet-report-num sheet-report-num--attention">
+                                {attentionCount}
+                              </span>{" "}
+                              题待核对或未答
+                            </>
+                          )
+                        ) : locale === "en" ? (
                           <>
-                            有{" "}
-                            <span className="sheet-report-num sheet-report-num--attention">
-                              {attentionCount}
+                            All{" "}
+                            <span className="sheet-report-num sheet-report-num--correct">
+                              {effectiveCounts.correct}
                             </span>{" "}
-                            题待核对或未答
+                            correct
                           </>
                         ) : (
                           <>
@@ -1044,22 +1109,60 @@ export function SheetCheckModal({
                         type="button"
                         className="sheet-photo-stamp"
                         onClick={() => openLightboxAtItem()}
-                        aria-label="放大查看原卷红笔批注"
+                        aria-label={t("放大查看原卷红笔批注")}
                       >
-                        <img src={previewUrl} alt="原卷缩略图" />
-                        <span>{anchoredItems.length > 0 ? "红笔原卷" : "对照原卷"}</span>
+                        <img src={previewUrl} alt={t("原卷缩略图")} />
+                        <span>{anchoredItems.length > 0 ? t("红笔原卷") : t("对照原卷")}</span>
                       </button>
                     )}
                   </div>
 
-                  {/* Quick value bar: Batch save to notebook + complimentary follow-up badge */}
-                  {(allFocusItems.length > 0 || showComplimentaryBadge) && (
+                  {/* Quick value bar */}
+                  {(allFocusItems.length > 0 || Boolean(onOpenPracticeSheet) || showComplimentaryBadge) && (
                     <div className="sheet-hero-toolbar">
+                      {onOpenPracticeSheet && result.items.length > 0 && (
+                        <button
+                          type="button"
+                          className="sheet-practice-pill"
+                          onClick={() => {
+                            const focusIds = new Set(allFocusItems.map((it) => it.id));
+                            const ordered = [
+                              ...allFocusItems,
+                              ...result.items.filter((it) => !focusIds.has(it.id)),
+                            ];
+                            const defaultPicked = (
+                              allFocusItems.length > 0 ? allFocusItems : ordered
+                            )
+                              .slice(0, 6)
+                              .map((it) => it.id);
+                            onOpenPracticeSheet({
+                              items: ordered.map((item) => ({
+                                id: item.id,
+                                number: item.number,
+                                questionText: item.questionText,
+                                studentAnswer: item.studentAnswer || undefined,
+                                expectedAnswer: item.expectedAnswer || undefined,
+                                errorTag: item.errorTag || undefined,
+                                reason: item.reason || undefined,
+                                subject: item.subject ?? result.subject,
+                                requiresDiagram: item.requiresDiagram,
+                                status: getEffectiveSheetStatus(item, overriddenCorrectIds),
+                              })),
+                              initialSelectedIds: defaultPicked,
+                              subject: result.subject,
+                              gradeBand: result.gradeBand,
+                              initialDifficulty: allFocusItems.length > 0 ? "same" : "step_up",
+                            });
+                          }}
+                        >
+                          <span>✦ {allFocusItems.length > 0 ? t("生成变式巩固卷") : t("生成进阶巩固卷")}</span>
+                        </button>
+                      )}
                       {allFocusItems.length > 0 && (
                         allFocusSaved ? (
                           <a href={NOTEBOOK_URL} className="sheet-notebook-pill is-saved">
-                            <span>✓ 已收进错题本</span>
-                            <span>去查看 →</span>
+                            <span>✓ {t("已收进错题本")}</span>
+                            <span>{t("去查看 →")}</span>
                           </a>
                         ) : (
                           <button
@@ -1068,18 +1171,22 @@ export function SheetCheckModal({
                             disabled={notebookSaving}
                             onClick={() => void handleSaveToNotebook(allFocusItems)}
                           >
-                            <span>{notebookSaving ? "正在收录…" : `一键收进错题本（${allFocusItems.length} 题）`}</span>
+                            <span>
+                              {notebookSaving
+                                ? t("正在收录…")
+                                : t("一键收进错题本（{count} 题）", { count: allFocusItems.length })}
+                            </span>
                           </button>
                         )
                       )}
                       {showComplimentaryBadge && (
-                        <span className="sheet-gift-pill">✦ 赠 1 题免费精讲</span>
+                        <span className="sheet-gift-pill">{t("✦ 赠 1 题免费精讲")}</span>
                       )}
                     </div>
                   )}
 
                   {notebookToast && (
-                    <p className="sheet-notebook-toast" role="status">{notebookToast}</p>
+                    <p className="sheet-notebook-toast" role="status">{t(notebookToast)}</p>
                   )}
 
                   {result.warning && (
@@ -1090,7 +1197,7 @@ export function SheetCheckModal({
                   )}
 
                   {/* Unified Editorial Filter Rail */}
-                  <div className="sheet-filter-rail" role="tablist" aria-label="按批改状态筛选">
+                  <div className="sheet-filter-rail" role="tablist" aria-label={t("按批改状态筛选")}>
                     {(
                       [
                         { key: "all", label: "全部", count: effectiveCounts.total, tone: "all" },
@@ -1108,7 +1215,7 @@ export function SheetCheckModal({
                         onClick={() => setFilter(tab.key)}
                       >
                         {tab.tone !== "all" && <span className="sheet-filter-seg__dot" aria-hidden="true" />}
-                        <span>{tab.label}</span>
+                        <span>{t(tab.label)}</span>
                         <span className="sheet-filter-seg__num">{tab.count}</span>
                       </button>
                     ))}
@@ -1120,7 +1227,7 @@ export function SheetCheckModal({
                   <div className="sheet-section-block">
                     {filter === "all" && (
                       <div className="sheet-section-label">
-                        <span>优先关注</span>
+                        <span>{t("优先关注")}</span>
                         <span className="sheet-section-label__line" aria-hidden="true" />
                       </div>
                     )}
@@ -1134,18 +1241,18 @@ export function SheetCheckModal({
                           <article key={item.id} className={`sheet-note-card sheet-note-card--${status}`}>
                             <div className="sheet-note-card__head">
                               <div className="sheet-note-card__id-group">
-                                <span className="sheet-note-card__num">{formatQuestionNumber(item.number)}</span>
+                                <span className="sheet-note-card__num">{formatQuestionNumber(item.number, locale)}</span>
                                 {item.errorTag && (
                                   <span className={`sheet-error-tag sheet-error-tag--${status}`}>
                                     {item.errorTag}
                                   </span>
                                 )}
-                                {isTutored && <span className="sheet-tutored-badge">已听讲 ✓</span>}
+                                {isTutored && <span className="sheet-tutored-badge">{t("已听讲 ✓")}</span>}
                               </div>
                               <div className="sheet-note-card__marks">
-                                {item.requiresDiagram && <span className="sheet-note-card__tag">含配图</span>}
+                                {item.requiresDiagram && <span className="sheet-note-card__tag">{t("含配图")}</span>}
                                 <span className={`sheet-note-card__verdict sheet-note-card__verdict--${status}`}>
-                                  {status === "wrong" ? "✕" : status === "unanswered" ? "○" : "?"} {STATUS_LABELS[status]}
+                                  {status === "wrong" ? "✕" : status === "unanswered" ? "○" : "?"} {t(STATUS_LABELS[status])}
                                 </span>
                               </div>
                             </div>
@@ -1157,7 +1264,7 @@ export function SheetCheckModal({
                             {(item.studentAnswer || item.expectedAnswer) && (
                               <div className="sheet-answer-compare">
                                 <div className="sheet-answer-col">
-                                  <span className="sheet-answer-col__k">卷面作答</span>
+                                  <span className="sheet-answer-col__k">{t("卷面作答")}</span>
                                   <div
                                     className={`sheet-answer-col__v ${
                                       item.studentAnswer
@@ -1167,12 +1274,12 @@ export function SheetCheckModal({
                                         : "is-empty"
                                     }`}
                                   >
-                                    {item.studentAnswer ? <RichLearningText text={item.studentAnswer} /> : "未填写"}
+                                    {item.studentAnswer ? <RichLearningText text={item.studentAnswer} /> : t("未填写")}
                                   </div>
                                 </div>
                                 {item.expectedAnswer && (
                                   <div className="sheet-answer-col sheet-answer-col--ref">
-                                    <span className="sheet-answer-col__k">参考核对</span>
+                                    <span className="sheet-answer-col__k">{t("参考核对")}</span>
                                     <div className="sheet-answer-col__v is-ref">
                                       <RichLearningText text={item.expectedAnswer} />
                                     </div>
@@ -1182,7 +1289,7 @@ export function SheetCheckModal({
                             )}
 
                             <div className="sheet-teacher-note">
-                              <span className="sheet-teacher-note__label">批注</span>
+                              <span className="sheet-teacher-note__label">{t("批注")}</span>
                               <div className="sheet-teacher-note__body">
                                 <RichLearningText text={item.reason} />
                               </div>
@@ -1198,21 +1305,21 @@ export function SheetCheckModal({
                                 {isLaunching ? (
                                   <>
                                     <span className="sheet-tutor-cta__spin" aria-hidden="true" />
-                                    <span>正在进入小逗号精讲…</span>
+                                    <span>{t("正在进入小逗号精讲…")}</span>
                                   </>
                                 ) : item.requiresDiagram ? (
                                   <>
-                                    <span>圈出原题与配图精讲</span>
+                                    <span>{t("圈出原题与配图精讲")}</span>
                                     <span aria-hidden="true">→</span>
                                   </>
                                 ) : status === "unanswered" ? (
                                   <>
-                                    <span>让小逗号带孩子做这题</span>
+                                    <span>{t("让小逗号带孩子做这题")}</span>
                                     <span aria-hidden="true">→</span>
                                   </>
                                 ) : (
                                   <>
-                                    <span>{isTutored ? "再听小逗号讲一遍" : "让小逗号一步步讲这题"}</span>
+                                    <span>{isTutored ? t("再听小逗号讲一遍") : t("让小逗号一步步讲这题")}</span>
                                     <span aria-hidden="true">→</span>
                                   </>
                                 )}
@@ -1221,13 +1328,13 @@ export function SheetCheckModal({
                                 type="button"
                                 className="sheet-copy-btn"
                                 onClick={() => void handleCopyItem(item)}
-                                aria-label="复制本题题干"
+                                aria-label={t("复制本题题干")}
                               >
-                                {copiedId === item.id ? "已复制" : "复制"}
+                                {copiedId === item.id ? t("已复制") : t("复制")}
                               </button>
                             </div>
 
-                            {/* Quiet parent utilities row: pin locate, save single item, manual override */}
+                            {/* Quiet parent utilities row */}
                             <div className="sheet-note-card__micro">
                               {item.anchor && previewUrl && (
                                 <button
@@ -1235,7 +1342,7 @@ export function SheetCheckModal({
                                   className="sheet-micro-link"
                                   onClick={() => openLightboxAtItem(item.id)}
                                 >
-                                  原卷定位
+                                  {t("原卷定位")}
                                 </button>
                               )}
                               <button
@@ -1244,14 +1351,14 @@ export function SheetCheckModal({
                                 disabled={notebookSaving || isSaved}
                                 onClick={() => void handleSaveToNotebook([item])}
                               >
-                                {isSaved ? "已入错题本 ✓" : "+ 收错题本"}
+                                {isSaved ? t("已入错题本 ✓") : t("+ 收错题本")}
                               </button>
                               <button
                                 type="button"
                                 className="sheet-micro-link sheet-micro-link--override"
                                 onClick={() => handleToggleOverrideCorrect(item)}
                               >
-                                标为其实对了
+                                {t("标为其实对了")}
                               </button>
                             </div>
                           </article>
@@ -1266,7 +1373,7 @@ export function SheetCheckModal({
                   <div className="sheet-section-block">
                     {filter === "all" && (
                       <div className="sheet-section-label sheet-section-label--correct">
-                        <span>已答对 · {groupedItems.correct.length} 题</span>
+                        <span>{t("已答对 · {count} 题", { count: groupedItems.correct.length })}</span>
                         <span className="sheet-section-label__line" aria-hidden="true" />
                       </div>
                     )}
@@ -1284,15 +1391,15 @@ export function SheetCheckModal({
                               onClick={() => toggleCorrectExpand(item.id)}
                             >
                               <span className="sheet-ledger-row__tick" aria-hidden="true">✓</span>
-                              <span className="sheet-ledger-row__num">{formatQuestionNumber(item.number)}</span>
+                              <span className="sheet-ledger-row__num">{formatQuestionNumber(item.number, locale)}</span>
                               <span className="sheet-ledger-row__preview">
-                                {wasOverridden ? "（家长已改判正确）" : ""}
+                                {wasOverridden ? t("（家长已改判正确）") : ""}
                                 {item.questionText}
                               </span>
                               {item.studentAnswer && (
                                 <span className="sheet-ledger-row__ans">{item.studentAnswer}</span>
                               )}
-                              <span className="sheet-ledger-row__chev" aria-hidden="true">{expanded ? "收起" : "详情"}</span>
+                              <span className="sheet-ledger-row__chev" aria-hidden="true">{expanded ? t("收起") : t("详情")}</span>
                             </button>
                             {expanded && (
                               <div className="sheet-ledger-row__detail">
@@ -1309,7 +1416,7 @@ export function SheetCheckModal({
                                     disabled={Boolean(launchingItemId)}
                                     onClick={() => void handleTutorItem(item)}
                                   >
-                                    {isLaunching ? "正在进入小逗号精讲…" : "也想听小逗号讲讲思路 →"}
+                                    {isLaunching ? t("正在进入小逗号精讲…") : t("也想听小逗号讲讲思路 →")}
                                   </button>
                                   {wasOverridden && (
                                     <button
@@ -1317,7 +1424,7 @@ export function SheetCheckModal({
                                       className="sheet-ledger-row__undo"
                                       onClick={() => handleToggleOverrideCorrect(item)}
                                     >
-                                      撤销改判
+                                      {t("撤销改判")}
                                     </button>
                                   )}
                                 </div>
@@ -1331,25 +1438,30 @@ export function SheetCheckModal({
                 )}
 
                 {groupedItems.focus.length === 0 && groupedItems.correct.length === 0 && (
-                  <p className="sheet-empty-filter">当前筛选下没有题目。</p>
+                  <p className="sheet-empty-filter">{t("当前筛选下没有题目。")}</p>
                 )}
 
                 <footer className="sheet-report-footer">
                   <p className="sheet-report-disclaimer">
-                    整页批改供家长快速筛查参考；如遇字迹误认，可随时点击「标为其实对了」手动纠偏。
+                    {t("整页批改供家长快速筛查参考；如遇字迹误认，可随时点击「标为其实对了」手动纠偏。")}
                   </p>
                   <div className="sheet-report-footer__actions">
                     <button type="button" className="sheet-footer-btn" onClick={() => cameraInputRef.current?.click()}>
                       <CameraIcon className="h-4 w-4" />
-                      <span>拍下一页</span>
+                      <span>{t("拍下一页")}</span>
                     </button>
                     <button type="button" className="sheet-footer-btn" onClick={() => albumInputRef.current?.click()}>
                       <ImageIcon className="h-4 w-4" />
-                      <span>换张照片</span>
+                      <span>{t("换张照片")}</span>
                     </button>
                     {sheetFile && (
                       <button type="button" className="sheet-footer-btn sheet-footer-btn--wide" onClick={openPrepAdjust}>
-                        ↻ 旋转或分半页重扫这张
+                        {t("↻ 旋转或分半页重扫这张")}
+                      </button>
+                    )}
+                    {onOpenFeedback && (
+                      <button type="button" className="sheet-footer-btn sheet-footer-btn--wide" onClick={onOpenFeedback}>
+                        {t("批改有漏题或判错？反馈领优惠券 →")}
                       </button>
                     )}
                   </div>
@@ -1364,23 +1476,23 @@ export function SheetCheckModal({
           <div
             className="sheet-lightbox"
             role="dialog"
-            aria-label="原卷红笔批注预览"
+            aria-label={t("原卷红笔批注预览")}
             onClick={() => setLightboxOpen(false)}
           >
             <div className="sheet-lightbox__bar" onClick={(e) => e.stopPropagation()}>
-              <span>{anchoredItems.length > 0 ? "原卷红笔批注（点标可看详情）" : "原卷照片对照"}</span>
+              <span>{anchoredItems.length > 0 ? t("原卷红笔批注（点标可看详情）") : t("原卷照片对照")}</span>
               <div className="sheet-lightbox__bar-btns">
                 {anchoredItems.length > 0 && (
                   <button type="button" onClick={() => setShowPins((v) => !v)}>
-                    {showPins ? "隐藏批注" : "显示批注"}
+                    {showPins ? t("隐藏批注") : t("显示批注")}
                   </button>
                 )}
-                <button type="button" onClick={() => setLightboxOpen(false)}>关闭</button>
+                <button type="button" onClick={() => setLightboxOpen(false)}>{t("关闭")}</button>
               </div>
             </div>
             <div className="sheet-lightbox__stage" onClick={(e) => e.stopPropagation()}>
               <div className="sheet-lightbox__canvas">
-                <img src={previewUrl} alt="整页作业原图" />
+                <img src={previewUrl} alt={t("整页作业原图")} />
                 {showPins &&
                   anchoredItems.map((item) => {
                     const status = getEffectiveSheetStatus(item, overriddenCorrectIds);
@@ -1391,7 +1503,7 @@ export function SheetCheckModal({
                         type="button"
                         className={`sheet-pin sheet-pin--${status} ${isSelected ? "is-selected" : ""}`}
                         style={{ left: `${item.anchor!.x}%`, top: `${item.anchor!.y}%` }}
-                        aria-label={`${formatQuestionNumber(item.number)} ${STATUS_LABELS[status]}`}
+                        aria-label={`${formatQuestionNumber(item.number, locale)} ${t(STATUS_LABELS[status])}`}
                         onClick={() => setSelectedPinId(isSelected ? null : item.id)}
                       >
                         <span className="sheet-pin__mark">
@@ -1408,7 +1520,7 @@ export function SheetCheckModal({
               <div className="sheet-lightbox__sheet" onClick={(e) => e.stopPropagation()}>
                 <div className="sheet-lightbox__sheet-head">
                   <span className="sheet-lightbox__sheet-title">
-                    {formatQuestionNumber(selectedPinItem.number)}
+                    {formatQuestionNumber(selectedPinItem.number, locale)}
                     {selectedPinItem.errorTag ? ` · ${selectedPinItem.errorTag}` : ""}
                   </span>
                   <span
@@ -1417,7 +1529,7 @@ export function SheetCheckModal({
                       overriddenCorrectIds,
                     )}`}
                   >
-                    {STATUS_LABELS[getEffectiveSheetStatus(selectedPinItem, overriddenCorrectIds)]}
+                    {t(STATUS_LABELS[getEffectiveSheetStatus(selectedPinItem, overriddenCorrectIds)])}
                   </span>
                 </div>
                 <p className="sheet-lightbox__sheet-reason">{selectedPinItem.reason}</p>
@@ -1432,7 +1544,7 @@ export function SheetCheckModal({
                     }}
                   >
                     <span>
-                      {selectedPinItem.requiresDiagram ? "圈出原题与配图精讲 →" : "让小逗号一步步讲这题 →"}
+                      {selectedPinItem.requiresDiagram ? t("圈出原题与配图精讲 →") : t("让小逗号一步步讲这题 →")}
                     </span>
                   </button>
                   <button
@@ -1440,7 +1552,7 @@ export function SheetCheckModal({
                     className="sheet-copy-btn"
                     onClick={() => setSelectedPinId(null)}
                   >
-                    收起
+                    {t("收起")}
                   </button>
                 </div>
               </div>

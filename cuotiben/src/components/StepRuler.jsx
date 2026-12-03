@@ -1,12 +1,15 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { useUiText } from '../core/i18n.js';
 
 const inset = 24;
-function label(index, last) {
-  if (index === 0) return '解题思路';
-  return index === last ? '自己检查' : '第 ' + index + ' 步';
-}
 
 export default function StepRuler({ region, lesson }) {
+  const t = useUiText();
+  const locale = t.locale;
+  function label(index, last) {
+    if (index === 0) return t('解题思路');
+    return index === last ? t('自己检查') : t('第 {n} 步', { n: index });
+  }
   const [active, setActive] = useState(0);
   const [engaged, setEngaged] = useState(false);
   const idle = useRef(0);
@@ -94,7 +97,7 @@ export default function StepRuler({ region, lesson }) {
     jump(Math.max(0, Math.min(last, values[event.key])));
     fade();
   }
-  return <div className="step-ruler" role="slider" tabIndex={0} aria-label="解析步骤定位"
+  return <div className="step-ruler" role="slider" tabIndex={0} aria-label={t('解析步骤定位')}
     aria-orientation="vertical" aria-valuemin={0} aria-valuemax={last}
     aria-valuenow={active} aria-valuetext={label(active, last)} data-engaged={engaged}
     style={{ '--stops': last + 1, '--at': (active / last) * 100 + '%' }} onKeyDown={key} onPointerDown={start}
@@ -105,7 +108,7 @@ export default function StepRuler({ region, lesson }) {
         // Keep labels apart even on lessons with many steps. Every step remains reachable.
         if (i !== active && i !== last && i % Math.ceil((last + 1) / 8) !== 0) return null;
         return <span key={i} className="ruler-tick" data-current={i === active}
-          style={{ top: (i / last) * 100 + '%' }}>{i === 0 ? '思' : i === last ? '检' : i}</span>;
+          style={{ top: (i / last) * 100 + '%' }}>{i === 0 ? (locale === 'en' ? 'H' : '思') : i === last ? (locale === 'en' ? 'C' : '检') : i}</span>;
       })}
       <span className="ruler-caption">{label(active, last)}</span>
     </span>

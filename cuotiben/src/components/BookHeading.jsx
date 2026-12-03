@@ -2,6 +2,7 @@ import React, { useRef, useCallback } from 'react';
 import Feedback from './Feedback.jsx';
 import { Companion } from './UI.jsx';
 import { biteFrames, releaseFrames, celebrationStart, openingFrames } from '../core/opening.js';
+import { useUiLocale } from '../core/i18n.js';
 
 const title = '错题本';
 const glide = 'cubic-bezier(.34,0,.23,1)';
@@ -23,8 +24,10 @@ function flight(start, duration, fromX, toX, height, scale = 1, tilt = 0) {
 }
 
 function followBites(player, heading) {
+  if (!heading) return;
   const mascot = heading.querySelector('.result-motion');
   const letters = [...heading.querySelectorAll('.book-letter')];
+  if (!mascot || letters.length !== biteFrames.length) return;
   const face = mascot.getBoundingClientRect();
   const boxes = letters.map(letter => letter.getBoundingClientRect());
   const leftLip = face.left + face.width * .18;
@@ -68,8 +71,15 @@ function followBites(player, heading) {
 }
 
 export default function BookHeading({ active }) {
+  const locale = useUiLocale();
   const heading = useRef(null);
   const ready = useCallback(player => followBites(player, heading.current), []);
+  if (locale === 'en') {
+    return <div className="book-heading" ref={heading}>
+      <Companion />
+      <h1 id="book-title">Mistake Book</h1>
+    </div>;
+  }
   return <div className="book-heading" ref={heading}>
     {active ? <Feedback kind="opening" onReady={ready} /> : <Companion />}
     <h1 id="book-title" aria-label={title}>
