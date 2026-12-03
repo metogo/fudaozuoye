@@ -7,8 +7,14 @@ import { RichLearningText } from "./lazy-rich-learning-text";
 import { useUiText } from "./ui-language";
 import { learningApiUrl } from "@/lib/learning/api-url";
 
-export interface NodePracticeProps { focus: MapConcept; map: ProblemKnowledgeMap; stateToken: string; partial: boolean }
-export function NodePractice({ focus, map, stateToken, partial }: NodePracticeProps) {
+export interface NodePracticeProps {
+  focus: MapConcept;
+  map: ProblemKnowledgeMap;
+  stateToken: string;
+  partial: boolean;
+  onOutcome?: (outcome: { conceptId: string; correct: boolean }) => void;
+}
+export function NodePractice({ focus, map, stateToken, partial, onOutcome }: NodePracticeProps) {
   const t = useUiText();
   const [open, setOpen] = useState(false);
   const [practice, setPractice] = useState<Practice | null>(null);
@@ -57,7 +63,12 @@ export function NodePractice({ focus, map, stateToken, partial }: NodePracticePr
           <fieldset disabled={pending || checked} className="space-y-2"><legend className="sr-only">{t("选择一个答案")}</legend>{practice.options.map((option, index) => <label key={`${number}:${index}`} className={`node-practice-option flex min-h-11 cursor-pointer items-start gap-2 rounded-xl border p-3 text-sm ${selected === index ? "border-emerald-700 bg-emerald-50" : "border-stone-200"}`}>
             <input className="mt-1 accent-emerald-800" type="radio" name={`practice-${focus.id}`} checked={selected === index} onChange={() => setSelected(index)}/><span className="min-w-0"><span className="mr-2 text-stone-500">{String.fromCharCode(65 + index)}.</span><RichLearningText text={option} compact/></span>
           </label>)}</fieldset>
-          {!checked ? <button type="button" disabled={selected === null || pending} onClick={() => setChecked(true)} className="node-practice-check min-h-11 w-full rounded-xl bg-emerald-800 px-4 text-sm font-semibold text-white disabled:opacity-35">{t("核对思路")}</button>
+          {!checked ? <button type="button" disabled={selected === null || pending} onClick={() => {
+            setChecked(true);
+            if (practice && selected !== null) {
+              onOutcome?.({ conceptId: focus.id, correct: selected === practice.correctIndex });
+            }
+          }} className="node-practice-check min-h-11 w-full rounded-xl bg-emerald-800 px-4 text-sm font-semibold text-white disabled:opacity-35">{t("核对思路")}</button>
             : <div className="node-practice-feedback rounded-xl bg-emerald-50/60 p-3" role="status"><p className="mb-2 text-sm font-semibold text-emerald-900">{t(selected === practice.correctIndex ? "这次选对了，看看依据" : "再看这一步")}</p><p className="mb-2 text-xs">{t("参考答案：{answer}", { answer: String.fromCharCode(65 + practice.correctIndex) })}</p><RichLearningText text={practice.explanation}/></div>}
           {checked && <div className="node-practice-connection border-l-2 border-amber-300 pl-3"><h4 className="mb-1 text-xs font-semibold text-emerald-800">{t("带回原题")}</h4><RichLearningText text={practice.connection}/></div>}
         </div>}

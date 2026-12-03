@@ -3,6 +3,7 @@
 import { createOptionalLearningFeature } from "./optional-learning-feature";
 import { useMemo, type ComponentProps } from "react";
 import type { ChatMessage, LearningSession } from "@/lib/learning/types";
+import type { MapConcept } from "@/lib/learning/knowledge-map";
 import { knowledgeGuide } from "@/lib/learning/knowledge-guide";
 import type { MapFocus } from "@/lib/learning/knowledge-map-preview";
 import { useKnowledgeMap } from "./use-knowledge-map";
@@ -14,10 +15,30 @@ import { damagedProblemFormulaMessage } from "@/lib/learning/formula-integrity";
 
 const KnowledgeMapDialog = createOptionalLearningFeature<ComponentProps<typeof import("./problem-knowledge-map").KnowledgeMapDialog>>(() => import("./problem-knowledge-map").then(module => ({ default: module.KnowledgeMapDialog })), "知识图谱");
 
-export function ConversationKnowledgeMap({ session, stateToken, open, focus, onOpen, onClose, messages, hideGuide = false, enabled = true }: {
-  session: LearningSession; stateToken: string; open: boolean; focus?: MapFocus;
-  messages?: ChatMessage[]; hideGuide?: boolean; enabled?: boolean;
-  onOpen: (focus?: MapFocus) => void; onClose: () => void;
+export function ConversationKnowledgeMap({
+  session,
+  stateToken,
+  open,
+  focus,
+  onOpen,
+  onClose,
+  messages,
+  hideGuide = false,
+  enabled = true,
+  onAskConcept,
+  askDisabled = false,
+}: {
+  session: LearningSession;
+  stateToken: string;
+  open: boolean;
+  focus?: MapFocus;
+  messages?: ChatMessage[];
+  hideGuide?: boolean;
+  enabled?: boolean;
+  onOpen: (focus?: MapFocus) => void;
+  onClose: () => void;
+  onAskConcept?: (concept: MapConcept) => void;
+  askDisabled?: boolean;
 }) {
   const t = useUiText();
   const generation = useKnowledgeMap(session, stateToken, enabled);
@@ -45,6 +66,6 @@ export function ConversationKnowledgeMap({ session, stateToken, open, focus, onO
       {error && <div className={styles.error}><p role="alert">{t(error)}</p>{error !== damagedProblemFormulaMessage && <button type="button" onClick={retry}>{t("重试生成")}</button>}</div>}
       {generation.storageNotice && <p className={styles.notice}>{t(generation.storageNotice)}</p>}
     </section>}
-    {open && <KnowledgeMapDialog generation={generation} initialFocus={focus} onClose={onClose}/>}
+    {open && <KnowledgeMapDialog generation={generation} initialFocus={focus} onClose={onClose} onAskConcept={onAskConcept} askDisabled={askDisabled}/>}
   </>;
 }

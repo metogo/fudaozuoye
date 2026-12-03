@@ -10,6 +10,7 @@ export const knowledgeMapRules = `${teachingAccuracyInstruction}
 边from是需要知识的父节点，to是它所需的基础或结合使用的知识。kind只能prerequisite（需要先理解）或application（结合使用）。必须有具体reason，解释为何需要这个知识，不要用泛泛“有助于理解”。共享基础只出现一次，可有多个父节点。全图连通，无环。
 基础节点未直接出现在题中，应通过关系说明它支撑哪个上层概念，不能伪称题目已给。公式用完整$LaTeX$，不给整题最终答案。按输入学段表达。
 根节点与根的每个直接子节点，evidenceId必须选择evidenceSegments中最相关的一条编号，不要抄写或改写原文；更深基础可为空字符串。证据不足就不要建立该分支。
+如果输入提供了学生作答(childWork)或明确未掌握的诊断节点(knownConcepts中state为unknown/needs_help)，且有清晰依据判断学生最可能卡在1-2个知识点，可在对应节点增加可选字段 "isStuckPoint": true 与简短 "stuckReason"（最多40字，不给最终答案）；若无学生作答或证据不足，严禁猜测或乱标，直接省略这两个字段。
 这是首屏图谱，只生成节点名称、原题证据编号和关系，不输出summary/application或详细教学文字，详情会按需生成。reason一句话建议15-25字，必须具体。id使用英文数字短横线。每个title最多30字，reason最多180字。`;
 export const knowledgeMapSystem = `${knowledgeMapRules}\n只输出JSON：{"rootId":"core","nodes":[{"id":"core","title":"核心概念","evidenceId":"e1"}],"edges":[{"from":"core","to":"基础id","kind":"prerequisite","reason":"具体解释该依赖"}]}。`;
 
@@ -25,11 +26,32 @@ export function resolveKnowledgeEvidence(value: Record<string, unknown>, session
   if (!Array.isArray(value.nodes)) throw new Error("知识图谱节点不完整");
   return { ...value, nodes: value.nodes.map(n => {
     if (!n || typeof n !== "object") throw new Error("知识点不完整");
-    if (n.evidenceId && !evidence.has(n.evidenceId)) throw new Error("知识点引用了不存在的题目条件");
-    return { ...n, evidence: evidence.get(n.evidenceId) ?? "" };
+    const rec = n as Record<string, unknown>;
+    if (rec.evidenceId && !evidence.has(String(rec.evidenceId))) throw new Error("知识点引用了不存在的题目条件");
+    const isStuckPoint = rec.isStuckPoint === true ? true : undefined;
+    const stuckReason = isStuckPoint && typeof rec.stuckReason === "string" && rec.stuckReason.trim()
+      ? rec.stuckReason.trim().slice(0, 80)
+      : undefined;
+    return {
+      ...rec,
+      evidence: evidence.get(String(rec.evidenceId ?? "")) ?? "",
+      ...(isStuckPoint ? { isStuckPoint: true } : { isStuckPoint: undefined }),
+      ...(stuckReason ? { stuckReason } : { stuckReason: undefined }),
+    };
   }) };
 }
 
 export function knowledgeMapPrompt(session: LearningSession) {
-  return JSON.stringify({ subject: session.problem.subject, grade: session.problem.learnerBand ?? session.problem.gradeBand, evidenceSegments: knowledgeEvidenceSegments(session), knownConcepts: session.nodes.filter(n => n.kind === "concept").map(n => ({ title: n.title, evidence: n.diagnosticEvidence })) });
+  const childWork = typeof session.problem.childWork === "string" ? session.problem.childWork.trim().slice(0, 500) : "";
+  return JSON.stringify({
+    subject: session.problem.subject,
+    grade: session.problem.learnerBand ?? session.problem.gradeBand,
+    evidenceSegments: knowledgeEvidenceSegments(session),
+    ...(childWork ? { childWork } : {}),
+    knownConcepts: session.nodes.filter(n => n.kind === "concept").map(n => ({
+      title: n.title,
+      evidence: n.diagnosticEvidence,
+      ...(n.state && n.state !== "unchecked" ? { state: n.state } : {}),
+    })),
+  });
 }

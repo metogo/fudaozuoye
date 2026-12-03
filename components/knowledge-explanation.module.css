@@ -13,6 +13,16 @@
 .skeleton i:last-child { width:62%; animation-delay:.24s; }
 .content { animation:detailReveal .24s ease-out; overflow-wrap:anywhere; }
 .unavailable { color:#8b968c; font-size:12px; margin:0; }
+.stuckBanner { display:flex; flex-direction:column; gap:3px; padding:10px 13px; margin:0 0 10px; border-radius:13px; border:1px solid #f0cfa0; background:#fff8ec; color:#8f5616; font-size:12px; line-height:1.55; }
+.stuckBanner strong { font-size:11px; letter-spacing:.04em; color:#b86214; }
+.masteryBar { display:flex; align-items:center; gap:8px; margin:0 0 10px; }
+.masteryBtn { flex:1; min-height:40px; padding:0 12px; border-radius:12px; border:1px solid #d9e4dc!important; background:#f7faf7!important; color:#486658!important; font-size:12px; font-weight:600; transition:background .16s,border-color .16s,color .16s; }
+.masteryBtnActive { border-color:#3a8966!important; background:#e6f5ed!important; color:#1d5f43!important; }
+.masteryBtnWeak { border-color:#e2a25b!important; background:#fff4e5!important; color:#9f5414!important; }
+.askBack { margin-top:12px; }
+.askBackBtn { width:100%; min-height:44px; padding:0 16px; border-radius:14px; border:1px solid #244e4028!important; background:linear-gradient(180deg,#f2f8f4,#e8f3ec)!important; color:#1c4b3b!important; font-size:13px; font-weight:600; display:flex; align-items:center; justify-content:center; gap:8px; transition:background .16s,transform .15s; }
+.askBackBtn:hover:not(:disabled) { background:#dfeee5!important; }
+.askBackBtn:disabled { opacity:.55; cursor:not-allowed; }
 @keyframes detailSpin { to { transform:rotate(360deg); } }
 @keyframes detailShimmer { from { background-position:120% 0; } to { background-position:-120% 0; } }
 @keyframes detailReveal { from { opacity:0; } to { opacity:1; } }

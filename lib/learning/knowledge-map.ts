@@ -9,6 +9,35 @@ export interface MapConcept {
   summary: string;
   application: string;
   evidence: string;
+  /** Optional model-identified stuck point backed by childWork / diagnostic context. */
+  isStuckPoint?: boolean;
+  /** Concise explanation (<=80 chars) of why this concept may be the student's stuck point. */
+  stuckReason?: string;
+}
+export type ConceptMastery = "unseen" | "mastered" | "weak";
+export type ConceptMasteryMap = Record<string, ConceptMastery>;
+
+/**
+ * Structured weak-concept contract reserved for P2 cross-problem notebook aggregation
+ * and targeted weekend practice-sheet generation.
+ */
+export interface WeakKnowledgeConcept {
+  id: string;
+  title: string;
+  evidence: string;
+  isStuckPoint: boolean;
+  stuckReason?: string;
+  mastery: ConceptMastery;
+  source: "stuck" | "marked_weak" | "both";
+}
+
+export interface KnowledgePathStage {
+  stepNumber: number;
+  rank: number;
+  isCore: boolean;
+  nodes: MapConcept[];
+  /** For each node id in this stage, short reasons explaining how it supports upper concepts. */
+  supportsByNodeId: Record<string, Array<{ parentId: string; parentTitle: string; kind: MapRelation["kind"]; reason: string }>>;
 }
 export interface MapRelation {
   from: string;
@@ -56,7 +85,27 @@ export function parseKnowledgeMap(value: unknown, evidenceSource: string, partia
     const evidence = typeof n.evidence === "string" ? n.evidence.trim() : "";
     assertFormulaIntegrity(evidence);
     if (evidence.length > MAX_EVIDENCE_LENGTH || (evidence && !compact(evidenceSource).includes(compact(evidence)))) throw new Error("知识点引用未对应本题原文");
-    return { id, title: clean(n.title, 30), summary: raw.overviewOnly === true ? "" : clean(n.summary, 360), application: raw.overviewOnly === true ? "" : clean(n.application, 360), evidence };
+    const isStuckPoint = n.isStuckPoint === true ? true : undefined;
+    let stuckReason: string | undefined;
+    if (isStuckPoint && typeof n.stuckReason === "string" && n.stuckReason.trim()) {
+      const trimmedReason = n.stuckReason.trim().slice(0, 80);
+      try {
+        assertFormulaIntegrity(trimmedReason);
+        assertBalancedLearningMarkup(trimmedReason, "卡点说明");
+        stuckReason = trimmedReason;
+      } catch {
+        stuckReason = undefined;
+      }
+    }
+    return {
+      id,
+      title: clean(n.title, 30),
+      summary: raw.overviewOnly === true ? "" : clean(n.summary, 360),
+      application: raw.overviewOnly === true ? "" : clean(n.application, 360),
+      evidence,
+      ...(isStuckPoint ? { isStuckPoint: true } : {}),
+      ...(stuckReason ? { stuckReason } : {}),
+    };
   });
   const ids = new Set(nodes.map(n => n.id));
   if (ids.size !== nodes.length || new Set(nodes.map(n => n.title)).size !== nodes.length) throw new Error("知识点重复");
@@ -121,6 +170,118 @@ export function parseMapPositions(value: unknown, map: ProblemKnowledgeMap): Rec
   for (const n of map.nodes) {
     const p = (value as Record<string, MapPoint>)[n.id];
     if (p && Number.isFinite(p.x) && Number.isFinite(p.y) && Math.abs(p.x) < 100000 && Math.abs(p.y) < 100000) result[n.id] = { x: p.x, y: p.y };
+  }
+  return result;
+}
+
+export function parseConceptMastery(value: unknown, map: ProblemKnowledgeMap): ConceptMasteryMap {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  const validIds = new Set(map.nodes.map(n => n.id));
+  const result: ConceptMasteryMap = {};
+  for (const [id, status] of Object.entries(value as Record<string, unknown>)) {
+    if (!validIds.has(id)) continue;
+    if (status === "mastered" || status === "weak" || status === "unseen") {
+      if (status !== "unseen") result[id] = status;
+    }
+  }
+  return result;
+}
+
+/**
+ * Computes bottom-up learning stages (foundations first -> core problem concept last)
+ * so narrow mobile screens can present a linear step-by-step path view.
+ */
+export function buildKnowledgeLearningPath(map: ProblemKnowledgeMap): KnowledgePathStage[] {
+  if (!map.nodes.length) return [];
+  const ranks = new Map([[map.rootId, 0]]);
+  for (let i = 0; i < map.nodes.length; i++) {
+    for (const e of map.edges) {
+      const rank = ranks.get(e.from);
+      if (rank !== undefined) ranks.set(e.to, Math.max(ranks.get(e.to) ?? 0, rank + 1));
+    }
+  }
+  const byId = new Map(map.nodes.map(n => [n.id, n]));
+  const distinctRanks = [...new Set(map.nodes.map(n => ranks.get(n.id) ?? 0))].sort((a, b) => b - a);
+  return distinctRanks.map((rank, index) => {
+    const nodes = map.nodes.filter(n => (ranks.get(n.id) ?? 0) === rank);
+    const supportsByNodeId: KnowledgePathStage["supportsByNodeId"] = {};
+    for (const node of nodes) {
+      supportsByNodeId[node.id] = map.edges
+        .filter(e => e.to === node.id)
+        .map(e => ({
+          parentId: e.from,
+          parentTitle: byId.get(e.from)?.title ?? "",
+          kind: e.kind,
+          reason: e.reason,
+        }))
+        .filter(item => item.parentTitle);
+    }
+    return {
+      stepNumber: index + 1,
+      rank,
+      isCore: rank === 0,
+      nodes,
+      supportsByNodeId,
+    };
+  });
+}
+
+/**
+ * Conservatively identifies stuck concept IDs from explicit model markers or session
+ * diagnostic nodes when genuine stuck evidence exists. Never invents stuck points.
+ */
+export function resolveStuckNodeIds(map: ProblemKnowledgeMap, session?: Pick<LearningSession, "nodes" | "problem"> | null): Set<string> {
+  const stuck = new Set<string>();
+  for (const node of map.nodes) {
+    if (node.isStuckPoint) stuck.add(node.id);
+  }
+  if (stuck.size > 0 || !session) return stuck;
+  const sessionNodes = Array.isArray(session.nodes) ? session.nodes : [];
+  const strugglingSessionNodes = sessionNodes.filter(
+    n => n.kind === "concept" && (n.state === "unknown" || n.state === "needs_help" || n.diagnosticEvidenceSource === "child_work"),
+  );
+  if (!strugglingSessionNodes.length) return stuck;
+  const norm = (text: string) => text.replace(/[\s，。、；：！？（）()\-·]/g, "").toLowerCase();
+  for (const sNode of strugglingSessionNodes) {
+    const target = norm(sNode.title || "");
+    if (target.length < 2) continue;
+    for (const mNode of map.nodes) {
+      const candidate = norm(mNode.title);
+      if (candidate.length >= 2 && (candidate.includes(target) || target.includes(candidate))) {
+        stuck.add(mNode.id);
+        if (stuck.size >= 2) return stuck;
+      }
+    }
+  }
+  return stuck;
+}
+
+/**
+ * Extracts weak / unresolved stuck concepts for the current problem.
+ * Used both for in-map progress pills and as the P2 handoff contract to the error notebook.
+ */
+export function collectWeakKnowledgeNodes(
+  map: ProblemKnowledgeMap,
+  mastery: ConceptMasteryMap,
+  stuckIds?: ReadonlySet<string>,
+): WeakKnowledgeConcept[] {
+  const effectiveStuck = stuckIds ?? new Set(map.nodes.filter(n => n.isStuckPoint).map(n => n.id));
+  const result: WeakKnowledgeConcept[] = [];
+  for (const node of map.nodes) {
+    const status = mastery[node.id] ?? "unseen";
+    const isStuck = effectiveStuck.has(node.id);
+    if (status === "mastered") continue;
+    if (status === "weak" || isStuck) {
+      result.push({
+        id: node.id,
+        title: node.title,
+        evidence: node.evidence,
+        isStuckPoint: isStuck,
+        ...(node.stuckReason ? { stuckReason: node.stuckReason } : {}),
+        mastery: status,
+        source: status === "weak" && isStuck ? "both" : status === "weak" ? "marked_weak" : "stuck",
+      });
+    }
   }
   return result;
 }
