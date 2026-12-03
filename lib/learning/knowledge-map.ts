@@ -53,12 +53,27 @@ export interface ProblemKnowledgeMap {
   edges: MapRelation[];
 }
 export type MapPoint = { x: number; y: number };
-export interface KnowledgeDetail { summary: string; application: string }
+export interface KnowledgeDetail {
+  summary: string;
+  application: string;
+  /** Optional concise pitfall reminder (<=100 chars) when clearly grounded in the problem/concept. */
+  commonMistake?: string;
+}
 export function parseKnowledgeDetail(value: unknown): KnowledgeDetail {
   const detail = record(value);
-  const parsed = { summary: clean(detail.summary, 700), application: clean(detail.application, 700) };
+  const parsed: KnowledgeDetail = { summary: clean(detail.summary, 700), application: clean(detail.application, 700) };
   assertBalancedLearningMarkup(parsed.summary, "知识说明");
   assertBalancedLearningMarkup(parsed.application, "本题怎么用");
+  if (typeof detail.commonMistake === "string" && detail.commonMistake.trim()) {
+    const trimmed = detail.commonMistake.trim().slice(0, 100);
+    try {
+      assertFormulaIntegrity(trimmed);
+      assertBalancedLearningMarkup(trimmed, "易错提醒");
+      parsed.commonMistake = trimmed;
+    } catch {
+      // Optional pitfall tip must never invalidate valid summary/application.
+    }
+  }
   return parsed;
 }
 export const relationLabel = { prerequisite: "需要先理解", application: "结合使用" };
@@ -284,4 +299,27 @@ export function collectWeakKnowledgeNodes(
     }
   }
   return result;
+}
+
+/**
+ * Picks the next best concept to review inside the detail sheet along the bottom-up
+ * learning path: unmastered stuck points first, then marked-weak nodes, then unseen nodes.
+ */
+export function pickNextRecommendedConcept(
+  map: ProblemKnowledgeMap,
+  currentId: string,
+  mastery: ConceptMasteryMap,
+  stuckIds?: ReadonlySet<string>,
+): MapConcept | null {
+  const effectiveStuck = stuckIds ?? new Set(map.nodes.filter(n => n.isStuckPoint).map(n => n.id));
+  const ordered = buildKnowledgeLearningPath(map).flatMap(stage => stage.nodes).filter(n => n.id !== currentId);
+  if (!ordered.length) return null;
+  const unmastered = ordered.filter(n => (mastery[n.id] ?? "unseen") !== "mastered");
+  if (!unmastered.length) return null;
+  return (
+    unmastered.find(n => effectiveStuck.has(n.id)) ??
+    unmastered.find(n => mastery[n.id] === "weak") ??
+    unmastered[0] ??
+    null
+  );
 }

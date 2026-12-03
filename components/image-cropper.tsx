@@ -1,11 +1,12 @@
 "use client";
 
 import { useUiText } from "./ui-language";
-import { useEffect, useRef, useState } from "react";
-import { CheckIcon, RefreshIcon, RedoIcon, ZoomIcon } from "./icons";
+import { useEffect, useRef, useState, type ChangeEvent } from "react";
+import { CheckIcon, ImageIcon, RefreshIcon, RedoIcon, ZoomIcon } from "./icons";
+import { useModalBackHistory } from "@/lib/browser/use-modal-back-history";
 
 export interface Crop { x: number; y: number; width: number; height: number }
-type CropHandle = "north-west" | "north-east" | "south-west" | "south-east";
+type CropHandle = "north-west" | "north-east" | "south-west" | "south-east" | "north" | "south" | "west" | "east";
 type Drag =
   | { mode: "move"; startX: number; startY: number; initial: Crop }
   | { mode: "resize"; handle: CropHandle; startX: number; startY: number; initial: Crop };
@@ -15,7 +16,23 @@ const initialCrop: Crop = { x: 0, y: 0, width: 100, height: 100 };
 const minimumCropWidth = 15;
 const minimumCropHeight = 12;
 
-export function ImageCropper({ file, onConfirm, onCancel, title = "只保留一道题", hint = "拖动框移动，拖四角调整范围", confirmLabel = "裁剪并识别" }: { file: File; onConfirm: (blob: Blob, previewUrl: string) => void; onCancel: () => void; title?: string; hint?: string; confirmLabel?: string }) {
+export function ImageCropper({
+  file,
+  onConfirm,
+  onCancel,
+  onReplaceFile,
+  title = "只保留一道题",
+  hint = "单题可直接确认 · 连同作答框入更能定位错因",
+  confirmLabel = "裁剪并识别",
+}: {
+  file: File;
+  onConfirm: (blob: Blob, previewUrl: string) => void;
+  onCancel: () => void;
+  onReplaceFile?: (file: File) => void;
+  title?: string;
+  hint?: string;
+  confirmLabel?: string;
+}) {
   const t = useUiText();
   const [url, setUrl] = useState("");
   const [crop, setCrop] = useState<Crop>(initialCrop);
@@ -132,22 +149,56 @@ export function ImageCropper({ file, onConfirm, onCancel, title = "只保留一�
     finally { if (version === fileVersionRef.current) { setBusy(false); operationRef.current = false; } }
   };
 
+  useModalBackHistory(true, "image-cropper", () => {
+    if (previewOpen) {
+      setPreviewOpen(false);
+      return false;
+    }
+    onCancel();
+    return true;
+  });
+
+  const handleReplaceInput = (event: ChangeEvent<HTMLInputElement>) => {
+    const nextFile = event.currentTarget.files?.[0];
+    event.currentTarget.value = "";
+    if (operationRef.current || !nextFile || !onReplaceFile) return;
+    if (!nextFile.type.startsWith("image/")) {
+      setError("请选择图片文件");
+      return;
+    }
+    if (nextFile.size > 20 * 1024 * 1024) {
+      setError("图片不能超过 20MB");
+      return;
+    }
+    setError("");
+    onReplaceFile(nextFile);
+  };
+
   return <section className="cropper-panel fixed inset-x-0 top-0 z-50 flex flex-col bg-stone-950 text-white" style={viewportHeight ? { height: `${viewportHeight}px` } : undefined}>
     <header className="flex items-center justify-between px-5 py-4">
       <button className="min-h-11 px-2 text-sm text-stone-300" onClick={onCancel}>{t("取消")}</button>
-      <div className="text-center"><p className="text-sm font-semibold">{t(title)}</p><p className="text-xs text-stone-400">{t(hint)}</p></div>
+      <div className="min-w-0 px-2 text-center"><p className="text-sm font-semibold">{t(title)}</p><p className="mt-0.5 text-[11px] text-stone-400">{t(hint)}</p></div>
       <button type="button" disabled={busy} aria-label={t("重置裁剪区域")} className="min-h-11 min-w-11 px-2 text-sm text-stone-300 disabled:opacity-40" onClick={() => setCrop(initialCrop)}><RefreshIcon className="h-5 w-5"/></button>
     </header>
-    <div className="cropper-media flex min-h-0 flex-1 items-center overflow-hidden px-7">
+    <div className="cropper-media flex min-h-0 flex-1 items-center overflow-hidden px-8 py-5 sm:px-10">
       <div ref={containerRef} className="relative mx-auto w-fit max-w-full" onPointerMove={move} onPointerUp={() => setDrag(null)} onPointerCancel={() => setDrag(null)}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        {url ? <img src={url} alt={t("待裁剪的作业照片")} className="block max-h-[min(60dvh,calc(100dvh-260px))] max-w-full"/> : <div className="flex h-64 w-[80vw] items-center justify-center text-sm text-stone-400">{error ? t(error) : t("正在读取照片…")}</div>}
+        {url ? <img src={url} alt={t("待裁剪的作业照片")} className="block max-h-[min(54dvh,calc(100dvh-296px))] max-w-full"/> : <div className="flex h-64 w-[80vw] items-center justify-center text-sm text-stone-400">{error ? t(error) : t("正在读取照片…")}</div>}
         <div
-          className="crop-box absolute cursor-move touch-none border-2 border-amber-300 shadow-[0_0_0_9999px_rgba(0,0,0,.16)]"
+          className="crop-box absolute cursor-move touch-none border-2 border-amber-300 shadow-[0_0_0_9999px_rgba(0,0,0,.52)]"
           data-full-image={crop.x === 0 && crop.y === 0 && crop.width === 100 && crop.height === 100}
           style={{ left: `${crop.x}%`, top: `${crop.y}%`, width: `${crop.width}%`, height: `${crop.height}%` }}
           onPointerDown={beginMove}
         >
+          <span aria-hidden="true" className={`pointer-events-none absolute inset-0 grid grid-cols-3 grid-rows-3 transition-opacity ${drag ? "opacity-55" : "opacity-20"}`}>
+            <i className="border-b border-r border-white/60"/><i className="border-b border-r border-white/60"/><i className="border-b border-white/60"/>
+            <i className="border-b border-r border-white/60"/><i className="border-b border-r border-white/60"/><i className="border-b border-white/60"/>
+            <i className="border-r border-white/60"/><i className="border-r border-white/60"/><i/>
+          </span>
+          <CropEdge handle="north" label={t("拖动上边调整裁剪范围")} onPointerDown={beginResize} onKeyDown={nudgeCorner}/>
+          <CropEdge handle="south" label={t("拖动下边调整裁剪范围")} onPointerDown={beginResize} onKeyDown={nudgeCorner}/>
+          <CropEdge handle="west" label={t("拖动左边调整裁剪范围")} onPointerDown={beginResize} onKeyDown={nudgeCorner}/>
+          <CropEdge handle="east" label={t("拖动右边调整裁剪范围")} onPointerDown={beginResize} onKeyDown={nudgeCorner}/>
           <CropCorner handle="north-west" label={t("拖动左上角调整裁剪范围")} onPointerDown={beginResize} onKeyDown={nudgeCorner}/>
           <CropCorner handle="north-east" label={t("拖动右上角调整裁剪范围")} onPointerDown={beginResize} onKeyDown={nudgeCorner}/>
           <CropCorner handle="south-west" label={t("拖动左下角调整裁剪范围")} onPointerDown={beginResize} onKeyDown={nudgeCorner}/>
@@ -155,10 +206,17 @@ export function ImageCropper({ file, onConfirm, onCancel, title = "只保留一�
         </div>
       </div>
     </div>
-    <footer className="cropper-footer px-5 pb-[max(24px,env(safe-area-inset-bottom))] pt-5">
-      <div className="cropper-tools mb-3 flex justify-center gap-3">
-        <button type="button" disabled={busy || !url} onClick={() => setPreviewOpen(true)} className="min-h-11 rounded-xl bg-white/10 px-5 text-sm disabled:opacity-40"><ZoomIcon/>{t("放大查看")}</button>
-        <button type="button" disabled={busy || !url} onClick={() => void rotate()} className="min-h-11 rounded-xl bg-white/10 px-5 text-sm disabled:opacity-40"><RedoIcon/>{t("旋转90°")}</button>
+    <footer className="cropper-footer px-4 pb-[max(20px,env(safe-area-inset-bottom))] pt-3 sm:px-5 sm:pt-4">
+      <div className="cropper-tools mb-3 flex flex-wrap justify-center gap-1.5 sm:gap-2.5">
+        <button type="button" disabled={busy || !url} onClick={() => setPreviewOpen(true)} className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-white/10 px-3 text-xs sm:px-4 sm:text-sm disabled:opacity-40"><ZoomIcon/>{t("放大查看")}</button>
+        <button type="button" disabled={busy || !url} onClick={() => void rotate()} className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-white/10 px-3 text-xs sm:px-4 sm:text-sm disabled:opacity-40"><RedoIcon/>{t("旋转90°")}</button>
+        {onReplaceFile && (
+          <label className={`inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-xl bg-white/10 px-3 text-xs sm:px-4 sm:text-sm ${busy ? "pointer-events-none opacity-40" : ""}`}>
+            <ImageIcon className="h-4 w-4"/>
+            <span>{t("重拍/换图")}</span>
+            <input type="file" accept="image/*" disabled={busy} aria-label={t("重拍或更换照片")} className="sr-only" onChange={handleReplaceInput}/>
+          </label>
+        )}
       </div>
       {error && <p className="mb-3 text-center text-sm text-red-300" role="alert">{t(error)}</p>}
       <button className="flex min-h-14 w-full items-center justify-center gap-2 rounded-2xl bg-white font-semibold text-stone-950 disabled:opacity-50" onClick={confirm} disabled={busy || !url}>
@@ -277,10 +335,35 @@ function CropCorner({ handle, label, onPointerDown, onKeyDown }: {
   return <button
     type="button"
     aria-label={label}
-    className={`absolute ${position} ${cursor} h-11 w-11 touch-none rounded-lg outline-none focus-visible:bg-white/15 focus-visible:ring-2 focus-visible:ring-white`}
+    className={`absolute ${position} ${cursor} z-10 h-11 w-11 touch-none rounded-lg outline-none focus-visible:bg-white/15 focus-visible:ring-2 focus-visible:ring-white`}
     onPointerDown={(event) => onPointerDown(event, handle)}
     onKeyDown={(event) => onKeyDown(event, handle)}
   ><span aria-hidden="true" className={`absolute ${corner} h-6 w-6 border-amber-300 drop-shadow-[0_1px_2px_rgba(0,0,0,1)]`}/></button>;
+}
+
+function CropEdge({ handle, label, onPointerDown, onKeyDown }: {
+  handle: "north" | "south" | "west" | "east";
+  label: string;
+  onPointerDown: (event: React.PointerEvent, handle: CropHandle) => void;
+  onKeyDown: (event: React.KeyboardEvent, handle: CropHandle) => void;
+}) {
+  const horizontal = handle === "north" || handle === "south";
+  const posClass =
+    handle === "north"
+      ? "-top-4 left-1/2 -translate-x-1/2 h-8 w-14 cursor-ns-resize"
+      : handle === "south"
+        ? "-bottom-4 left-1/2 -translate-x-1/2 h-8 w-14 cursor-ns-resize"
+        : handle === "west"
+          ? "-left-4 top-1/2 -translate-y-1/2 h-14 w-8 cursor-ew-resize"
+          : "-right-4 top-1/2 -translate-y-1/2 h-14 w-8 cursor-ew-resize";
+  const barClass = horizontal ? "h-1.5 w-8" : "h-8 w-1.5";
+  return <button
+    type="button"
+    aria-label={label}
+    className={`absolute ${posClass} flex touch-none items-center justify-center rounded-full outline-none focus-visible:bg-white/15 focus-visible:ring-2 focus-visible:ring-white`}
+    onPointerDown={(event) => onPointerDown(event, handle)}
+    onKeyDown={(event) => onKeyDown(event, handle)}
+  ><span aria-hidden="true" className={`${barClass} rounded-full bg-amber-300 shadow-[0_1px_3px_rgba(0,0,0,.9)]`}/></button>;
 }
 
 export function resizeCropFromCorner(initial: Crop, handle: CropHandle, dx: number, dy: number): Crop {

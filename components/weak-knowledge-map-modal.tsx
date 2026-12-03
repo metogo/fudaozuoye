@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import {
   aggregatePersonalWeakKnowledgeProfile,
   buildTargetedPracticeSheetSelection,
+  findConceptHistoryInProfile,
   notebookSubjectLabel,
   type NotebookProfileSourceItem,
 } from "@/lib/learning/weak-knowledge-profile";
@@ -30,6 +31,8 @@ export interface WeakKnowledgeMapModalProps {
   loadItems?: () => Promise<{ items: NotebookProfileSourceItem[]; source: "cloud" | "local" | "empty" }>;
   /** Optional initial subject filter. */
   initialSubject?: string;
+  /** Optional initial concept title to pre-select when jumping from a single-problem map node. */
+  initialConceptTitle?: string;
 }
 
 const MAX_SELECT_CONCEPTS = 3;
@@ -39,6 +42,7 @@ export function WeakKnowledgeMapModal({
   onLaunchPracticeSheet,
   loadItems = readAllNotebookProfileItems,
   initialSubject = "all",
+  initialConceptTitle,
 }: WeakKnowledgeMapModalProps) {
   const t = useUiText();
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -105,17 +109,22 @@ export function WeakKnowledgeMapModal({
     return selectedKeys.filter((key) => visibleSet.has(key));
   }, [profile.nodes, selectedKeys]);
 
-  // Auto-select top high-priority node on first load when nothing is selected yet
+  // Auto-select matched initial concept or top high-priority node on first load when nothing is selected yet
   const effectiveSelectedKeys = useMemo(() => {
     if (validSelectedKeys.length > 0) return validSelectedKeys;
+    if (initialConceptTitle) {
+      const matched = findConceptHistoryInProfile(profile, initialConceptTitle);
+      if (matched) return [matched.key];
+    }
     return profile.nodes.length > 0 ? [profile.nodes[0].key] : [];
-  }, [validSelectedKeys, profile.nodes]);
+  }, [validSelectedKeys, profile, initialConceptTitle]);
 
   const toggleConcept = (key: string) => {
     setLimitNotice("");
     setSelectedKeys((prev) => {
       const visibleSet = new Set(profile.nodes.map((n) => n.key));
-      const base = prev.filter((k) => visibleSet.has(k));
+      const existingVisible = prev.filter((k) => visibleSet.has(k));
+      const base = existingVisible.length > 0 ? existingVisible : effectiveSelectedKeys;
       if (base.includes(key)) {
         return base.filter((k) => k !== key);
       }

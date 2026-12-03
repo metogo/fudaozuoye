@@ -287,9 +287,9 @@ function stableTutorNotebookId(problemText: string, subject: string): string {
  * into the Mistake Book (cloud Supabase + local IndexedDB mirror), idempotently updating knowledge tags.
  */
 export async function saveTutorProblemToNotebook(input: {
-  session: Pick<LearningSession, "problem">;
-  map: ProblemKnowledgeMap;
-  mastery: ConceptMasteryMap;
+  session: Pick<LearningSession, "problem"> & Partial<Pick<LearningSession, "nodes">>;
+  map?: ProblemKnowledgeMap | null;
+  mastery?: ConceptMasteryMap;
   stuckIds?: ReadonlySet<string>;
   imageUrl?: string | null;
 }): Promise<{ id: string; alreadyExisted: boolean; syncedToCloud: boolean; weakCount: number }> {
@@ -300,20 +300,43 @@ export async function saveTutorProblemToNotebook(input: {
   const subjectKey = input.session.problem.subject || "math";
   const subjectLabel = SUBJECT_TO_NOTEBOOK[subjectKey] ?? "综合";
   const recordId = stableTutorNotebookId(questionText, subjectKey);
-  const knowledge = buildNotebookKnowledgeMeta(input.map, input.mastery, input.stuckIds);
+  const mapNodes = input.map?.nodes ?? [];
+  const sessionConcepts = (input.session.nodes ?? [])
+    .filter((n) => n.kind === "concept" && typeof n.title === "string" && n.title.trim())
+    .slice(0, 6);
+  const knowledge: ReturnType<typeof buildNotebookKnowledgeMeta> = input.map
+    ? buildNotebookKnowledgeMeta(input.map, input.mastery ?? {}, input.stuckIds)
+    : sessionConcepts.length > 0
+      ? {
+          rootTitle: sessionConcepts[0].title.trim().slice(0, 32),
+          concepts: sessionConcepts.map((n) => ({
+            title: n.title.trim().slice(0, 32),
+            isStuckPoint: n.state === "unknown" || n.state === "needs_help",
+            mastery: (n.state === "mastered" ? "mastered" : n.state === "unknown" || n.state === "needs_help" ? "weak" : "unseen") as "mastered" | "weak" | "unseen",
+            source: (n.state === "unknown" || n.state === "needs_help" ? "stuck" : "concept") as "stuck" | "concept",
+          })),
+        }
+      : undefined;
   const weakList = (knowledge?.concepts ?? []).filter(
     (c) => c.mastery === "weak" || (c.isStuckPoint && c.mastery !== "mastered"),
   );
-  const rootTitle = knowledge?.rootTitle || input.map.nodes.find((n) => n.id === input.map.rootId)?.title || "核心考点";
+  const rootTitle = knowledge?.rootTitle || mapNodes.find((n) => n.id === input.map?.rootId)?.title || "核心考点";
   const primaryFocus = weakList[0]?.title || rootTitle;
   const tagPrefix = weakList.length > 0
     ? weakList.slice(0, 2).map((c) => `【${c.title}】`).join("")
     : `【${rootTitle}】`;
-  const reasonNote = weakList[0]?.stuckReason || `围绕「${primaryFocus}」整理了 ${input.map.nodes.length} 个关联知识点。`;
+  const reasonNote = weakList[0]?.stuckReason
+    || (mapNodes.length > 0
+      ? `围绕「${primaryFocus}」整理了 ${mapNodes.length} 个关联知识点。`
+      : "已在拍照解题中完成引导讲解，建议定期重做巩固。");
   const hint = `易错点：${primaryFocus}`;
-  const steps = input.map.nodes
-    .slice(0, 4)
-    .map((node, idx) => `${idx + 1}. ${node.title}${node.stuckReason ? `（${node.stuckReason}）` : ""}`);
+  const steps = mapNodes.length > 0
+    ? mapNodes
+        .slice(0, 4)
+        .map((node, idx) => `${idx + 1}. ${node.title}${node.stuckReason ? `（${node.stuckReason}）` : ""}`)
+    : sessionConcepts.length > 0
+      ? sessionConcepts.slice(0, 4).map((node, idx) => `${idx + 1}. ${node.title}`)
+      : [];
   const check = `遮住提示独立重做本题，重点核对「${primaryFocus}」。`;
   const now = Date.now();
   const cosImageUrl = typeof input.imageUrl === "string" && /^https?:\/\//i.test(input.imageUrl.trim())
@@ -327,7 +350,7 @@ export async function saveTutorProblemToNotebook(input: {
     child: (input.session.problem.childWork || "").trim() || "未作答",
     teacher: `${tagPrefix} ${reasonNote}`.trim(),
     subject: subjectLabel,
-    source: "知识图谱",
+    source: input.map ? "知识图谱" : "拍照解题",
     img: cosImageUrl,
     attempts: [],
     lesson: {
@@ -335,7 +358,7 @@ export async function saveTutorProblemToNotebook(input: {
       steps: steps.length > 0 ? steps : [`梳理「${primaryFocus}」并在本题中分步套用。`],
       check,
       provider: "doubao",
-      modelId: "knowledge-map",
+      modelId: input.map ? "knowledge-map" : "tutor-session",
       ...(knowledge ? { knowledge } : {}),
     },
   };
@@ -343,12 +366,14 @@ export async function saveTutorProblemToNotebook(input: {
   let syncedToCloud = false;
   if (typeof fetch === "function") {
     try {
+      // Without a Knowledge Map payload, use "migrate" (ignore-duplicates) so completion saves
+      // never clobber an existing richer Knowledge Map record or past correction attempts.
       const res = await fetch(learningApiUrl("/notebook/items"), {
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
         signal: AbortSignal.timeout(12_000),
-        body: JSON.stringify({ item: record, mode: "upsert" }),
+        body: JSON.stringify({ item: record, mode: input.map ? "upsert" : "migrate" }),
       });
       if (res.ok) syncedToCloud = true;
     } catch {
@@ -369,13 +394,17 @@ export async function saveTutorProblemToNotebook(input: {
       const listStore = tx.objectStore("list");
       const existing = await idbRead<Record<string, unknown> | undefined>(questionsStore.get(recordId));
       alreadyExisted = Boolean(existing);
+      const existingLesson = typeof existing?.lesson === "object" && existing.lesson
+        ? (existing.lesson as Record<string, unknown>)
+        : null;
+      const shouldUpdateKnowledge = Boolean(knowledge) && (Boolean(input.map) || !existingLesson?.knowledge);
       const mergedRecord = existing
         ? {
             ...existing,
-            teacher: record.teacher,
+            teacher: input.map || !existing.teacher ? record.teacher : existing.teacher,
             lesson: {
-              ...(typeof existing.lesson === "object" && existing.lesson ? existing.lesson : record.lesson),
-              ...(knowledge ? { knowledge } : {}),
+              ...(existingLesson ?? record.lesson),
+              ...(shouldUpdateKnowledge ? { knowledge } : {}),
             },
           }
         : record;

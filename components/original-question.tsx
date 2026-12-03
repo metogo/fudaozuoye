@@ -2,12 +2,13 @@
 
 /* eslint-disable @next/next/no-img-element */
 
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import type { ChatMessage, ProblemSnapshot } from "@/lib/learning/types";
-import { BookIcon, ChevronIcon } from "./icons";
+import { BookIcon, ChevronIcon, CloseIcon } from "./icons";
 import { useUiText } from "./ui-language";
 import { MessageTime } from "./message-time";
 import { RichLearningText } from "./lazy-rich-learning-text";
+import { useModalBackHistory } from "@/lib/browser/use-modal-back-history";
 
 /** A reading aid only: the original message stays intact in session/export data. */
 export function OriginalQuestion({ message, problem }: { message: ChatMessage; problem?: ProblemSnapshot }) {
@@ -42,4 +43,113 @@ export function OriginalQuestion({ message, problem }: { message: ChatMessage; p
       </div><MessageTime createdAt={message.createdAt}/></>}
     </div>
   </section>;
+}
+
+/** Floating original-problem viewer accessible from the header at any turn without losing scroll position. */
+export function OriginalQuestionOverlay({
+  message,
+  problem,
+  onClose,
+}: {
+  message: ChatMessage;
+  problem?: ProblemSnapshot;
+  onClose: () => void;
+}) {
+  const t = useUiText();
+  const [brokenImage, setBrokenImage] = useState<string>();
+  const [zoomed, setZoomed] = useState(false);
+
+  useModalBackHistory(true, "original-question-overlay", () => {
+    onClose();
+    return true;
+  });
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onClose]);
+
+  const photo = Boolean(message.imageAssetId || message.imageUrl || message.text === "这道题我不会，想把它学懂。");
+  const showImage = Boolean(message.imageUrl && brokenImage !== message.imageUrl);
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={t("对照原题")}
+      className="original-question-overlay fixed inset-0 z-50 flex items-end justify-center bg-stone-950/55 p-3 backdrop-blur-[3px] sm:items-center"
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
+      <div className="flex max-h-[86dvh] w-full max-w-xl flex-col overflow-hidden rounded-3xl border border-emerald-900/15 bg-[#f8faf7] shadow-2xl">
+        <header className="flex shrink-0 items-center justify-between border-b border-emerald-900/10 bg-white px-4 py-3">
+          <div className="flex items-center gap-2 text-sm font-semibold text-emerald-950">
+            <BookIcon className="h-4 w-4 text-emerald-800"/>
+            <span>{t("对照原题")}</span>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label={t("关闭原题对照")}
+            className="flex h-9 w-9 items-center justify-center rounded-full bg-stone-100 text-stone-600 transition hover:bg-stone-200"
+          >
+            <CloseIcon className="h-4 w-4"/>
+          </button>
+        </header>
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4">
+          {showImage && (
+            <div className="mb-3 overflow-auto rounded-2xl border border-emerald-900/10 bg-white p-2">
+              <img
+                src={message.imageUrl}
+                onError={() => setBrokenImage(message.imageUrl)}
+                onClick={() => setZoomed((v) => !v)}
+                alt={t("学生发送的题目")}
+                className={`mx-auto cursor-zoom-in rounded-xl transition-transform ${zoomed ? "w-[150%] max-w-none cursor-zoom-out" : "max-h-[46dvh] w-full object-contain"}`}
+              />
+              <p className="mt-1.5 text-center text-[10px] text-stone-400">
+                {t(zoomed ? "点击还原图片大小" : "点击图片可放大查看细节")}
+              </p>
+            </div>
+          )}
+          {problem?.text ? (
+            <div className="rounded-2xl border border-emerald-900/10 bg-white p-3.5 text-sm leading-7 text-stone-800">
+              <p className="mb-1 text-[11px] font-semibold text-emerald-800/80">{t("已识别题干")}</p>
+              <RichLearningText text={problem.text}/>
+              {problem.visualContext?.related && (
+                <div className="mt-3 border-t border-emerald-900/10 pt-2.5 text-xs text-stone-600">
+                  <p className="mb-1 font-semibold text-emerald-900/70">{t("已识别的配图信息")}</p>
+                  <RichLearningText text={problem.visualContext.summary} compact/>
+                  {problem.visualContext.facts.length > 0 && (
+                    <ul className="mt-1 list-disc space-y-0.5 pl-4">
+                      {problem.visualContext.facts.map((fact, idx) => (
+                        <li key={idx}><RichLearningText text={fact.text} compact/></li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
+              {problem.childWork && (
+                <div className="mt-3 rounded-xl bg-amber-50/80 p-2.5 text-xs text-amber-950">
+                  <p className="mb-1 font-semibold text-amber-800">{t("照片中的已有作答")}</p>
+                  <RichLearningText text={problem.childWork} compact/>
+                </div>
+              )}
+            </div>
+          ) : photo && !showImage ? (
+            <div className="rounded-2xl border border-emerald-900/10 bg-white p-3.5 text-sm leading-7 text-stone-600" role="status">
+              <p>{t("原图在当前浏览器不可用，题干尚未识别完成。")}</p>
+            </div>
+          ) : !photo ? (
+            <div className="rounded-2xl border border-emerald-900/10 bg-white p-3.5 text-sm leading-7 text-stone-800">
+              <p className="whitespace-pre-wrap break-words">{message.text}</p>
+            </div>
+          ) : null}
+        </div>
+      </div>
+    </div>
+  );
 }

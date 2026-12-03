@@ -685,3 +685,24 @@ export function buildTargetedPracticeSheetSelection(
     items,
   };
 }
+
+/**
+ * Matches a concept title from the current problem's knowledge map against the student's
+ * cross-problem weak-knowledge profile. Conservative matching prevents false links.
+ */
+export function findConceptHistoryInProfile(
+  profile: PersonalWeakKnowledgeProfile | null | undefined,
+  conceptTitle: string,
+): PersonalWeakConceptNode | null {
+  if (!profile || !profile.nodes.length) return null;
+  const target = normalizeConceptKey(conceptTitle);
+  if (target.length < 2) return null;
+  const exact = profile.nodes.find((node) => node.key === target);
+  if (exact) return exact;
+  if (target.length < 4) return null;
+  return (
+    profile.nodes.find(
+      (node) => node.key.length >= 4 && (node.key.includes(target) || target.includes(node.key)),
+    ) ?? null
+  );
+}

@@ -8,6 +8,7 @@ exports.buildNotebookKnowledgeMeta = buildNotebookKnowledgeMeta;
 exports.extractRecordedErrorTags = extractRecordedErrorTags;
 exports.aggregatePersonalWeakKnowledgeProfile = aggregatePersonalWeakKnowledgeProfile;
 exports.buildTargetedPracticeSheetSelection = buildTargetedPracticeSheetSelection;
+exports.findConceptHistoryInProfile = findConceptHistoryInProfile;
 const MAX_CONCEPTS_PER_ITEM = 12;
 const MAX_EDGES_PER_ITEM = 16;
 const NOTEBOOK_SUBJECT_NORMALIZE = {
@@ -535,4 +536,21 @@ function buildTargetedPracticeSheetSelection(selectedConceptKeys, profile, allIt
         subject,
         items,
     };
+}
+/**
+ * Matches a concept title from the current problem's knowledge map against the student's
+ * cross-problem weak-knowledge profile. Conservative matching prevents false links.
+ */
+function findConceptHistoryInProfile(profile, conceptTitle) {
+    if (!profile || !profile.nodes.length)
+        return null;
+    const target = normalizeConceptKey(conceptTitle);
+    if (target.length < 2)
+        return null;
+    const exact = profile.nodes.find((node) => node.key === target);
+    if (exact)
+        return exact;
+    if (target.length < 4)
+        return null;
+    return (profile.nodes.find((node) => node.key.length >= 4 && (node.key.includes(target) || target.includes(node.key))) ?? null);
 }

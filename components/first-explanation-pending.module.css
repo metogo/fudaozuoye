@@ -1,6 +1,24 @@
 .reading { min-height:160px; padding:10px 0 8px; flex-shrink:0; }
+.topRow { display:flex; align-items:center; justify-content:space-between; gap:10px; }
 .byline { display:flex; align-items:center; gap:7px; min-height:20px; color:#789083; font-size:10px; letter-spacing:.04em; }
+.cancelBtn { border:0; background:transparent; color:#7a8e82; font-size:11px; padding:4px 8px; border-radius:999px; cursor:pointer; transition:background .15s,color .15s; }
+.cancelBtn:hover { background:#ebf2ed; color:#234e3e; }
 .pulse { width:5px; height:5px; border-radius:50%; background:#fdc235; box-shadow:0 0 0 4px #fdc23512; animation:breathe 2.4s ease-in-out infinite; }
+.photoCard { margin:10px 0 14px; padding:10px 12px; border-radius:16px; border:1px solid #d9e6de; background:linear-gradient(135deg,#ffffff 0%,#f3f8f4 100%); display:flex; align-items:center; gap:12px; box-shadow:0 4px 14px rgba(24,58,46,.05); }
+.photoThumbWrap { position:relative; width:68px; height:68px; border-radius:11px; overflow:hidden; background:#edf3ef; border:1px solid #d6e4db; flex-shrink:0; }
+.photoThumb { width:100%; height:100%; object-fit:cover; display:block; }
+.scanBeam { position:absolute; left:0; right:0; top:0; height:18px; background:linear-gradient(180deg,transparent,rgba(56,142,107,.38),rgba(253,194,53,.28),transparent); animation:photoScan 2s ease-in-out infinite; pointer-events:none; }
+.stageCol { min-width:0; flex:1; display:flex; flex-direction:column; gap:6px; }
+.stageCaption { margin:0; font-size:11.5px; font-weight:600; color:#295141; }
+.stageList { list-style:none; margin:0; padding:0; display:flex; flex-wrap:wrap; gap:6px 10px; }
+.stageList li { display:inline-flex; align-items:center; gap:4px; font-size:11px; line-height:1.3; }
+.stageDot { width:15px; height:15px; border-radius:50%; display:inline-grid; place-items:center; font-size:9.5px; font-weight:700; flex-shrink:0; }
+.stageDone { color:#2f7558; }
+.stageDone .stageDot { background:#ddf2e7; color:#1c6646; }
+.stageActive { color:#1d4436; font-weight:650; }
+.stageActive .stageDot { background:#235443; color:#fff; }
+.stageTodo { color:#93a39a; }
+.stageTodo .stageDot { background:#e8efe9; color:#7e9287; }
 .title { margin:12px 0 20px; color:#315947; font-size:22px; line-height:1.5; font-weight:500; letter-spacing:-.025em; }
 .lines { display:grid; gap:13px; max-width:540px; }
 .lines span { height:7px; border-radius:4px; background:linear-gradient(100deg,#e8efea 20%,#f5f8f4 45%,#e8efea 70%); background-size:240% 100%; animation:ink 3.2s ease-in-out infinite; }
@@ -11,4 +29,5 @@
 @keyframes arrive { from { opacity:0; transform:translateY(3px); } to { opacity:1; transform:translateY(0); } }
 @keyframes ink { from { background-position:100% 0; } to { background-position:-100% 0; } }
 @keyframes breathe { 50% { opacity:.35; } }
-@media(prefers-reduced-motion:reduce) { .pulse,.lines span,.arrival { animation:none; } }
+@keyframes photoScan { 0%, 100% { transform:translateY(-8px); opacity:.55; } 50% { transform:translateY(58px); opacity:1; } }
+@media(prefers-reduced-motion:reduce) { .pulse,.lines span,.arrival,.scanBeam { animation:none; } }

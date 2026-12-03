@@ -26,6 +26,7 @@ export function ConversationKnowledgeMap({
   hideGuide = false,
   enabled = true,
   onAskConcept,
+  onOpenWeakMap,
   askDisabled = false,
 }: {
   session: LearningSession;
@@ -38,6 +39,7 @@ export function ConversationKnowledgeMap({
   onOpen: (focus?: MapFocus) => void;
   onClose: () => void;
   onAskConcept?: (concept: MapConcept) => void;
+  onOpenWeakMap?: (conceptTitle: string) => void;
   askDisabled?: boolean;
 }) {
   const t = useUiText();
@@ -66,6 +68,6 @@ export function ConversationKnowledgeMap({
       {error && <div className={styles.error}><p role="alert">{t(error)}</p>{error !== damagedProblemFormulaMessage && <button type="button" onClick={retry}>{t("重试生成")}</button>}</div>}
       {generation.storageNotice && <p className={styles.notice}>{t(generation.storageNotice)}</p>}
     </section>}
-    {open && <KnowledgeMapDialog generation={generation} initialFocus={focus} onClose={onClose} onAskConcept={onAskConcept} askDisabled={askDisabled}/>}
+    {open && <KnowledgeMapDialog generation={generation} initialFocus={focus} onClose={onClose} onAskConcept={onAskConcept} onOpenWeakMap={onOpenWeakMap} askDisabled={askDisabled}/>}
   </>;
 }

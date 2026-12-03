@@ -29,6 +29,17 @@ function pushModalGuard(modalKey: string): void {
   }
 }
 
+function replaceModalGuard(modalKey: string): void {
+  try {
+    const prev = window.history.state && typeof window.history.state === "object"
+      ? (window.history.state as Record<string, unknown>)
+      : {};
+    window.history.replaceState({ ...prev, [STATE_KEY]: modalKey }, "", window.location.href);
+  } catch {
+    // Ignore restricted history access in sandboxed environments.
+  }
+}
+
 /**
  * Intercepts browser/WeChat/system Back navigation while a full-screen modal is open
  * so pressing Back closes the modal and stays on the current page instead of jumping
@@ -59,8 +70,22 @@ export function useModalBackHistory(
     const nextCount = (activeCounts.get(modalKey) ?? 0) + 1;
     activeCounts.set(modalKey, nextCount);
 
-    if (currentGuardKey() !== modalKey) {
-      pushModalGuard(modalKey);
+    const existingGuard = currentGuardKey();
+    if (existingGuard !== modalKey) {
+      // Handoff case (e.g. SheetCheckModal -> ImageCropper in the same commit): reuse the
+      // retiring modal's guard entry via replaceState instead of leaking two history entries.
+      if (
+        existingGuard &&
+        (activeCounts.get(existingGuard) ?? 0) === 0 &&
+        pendingPopTimers.has(existingGuard)
+      ) {
+        const retiringTimer = pendingPopTimers.get(existingGuard);
+        if (retiringTimer !== undefined) window.clearTimeout(retiringTimer);
+        pendingPopTimers.delete(existingGuard);
+        replaceModalGuard(modalKey);
+      } else {
+        pushModalGuard(modalKey);
+      }
     }
 
     let closedByPop = false;

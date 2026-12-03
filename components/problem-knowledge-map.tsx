@@ -5,8 +5,13 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { createPortal } from "react-dom";
 import { Background, ReactFlow, applyNodeChanges, type NodeChange, type ReactFlowInstance } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
-import { arrangeConcepts, relationLabel, visibleConceptIds, type MapConcept, type ProblemKnowledgeMap } from "@/lib/learning/knowledge-map";
+import { arrangeConcepts, pickNextRecommendedConcept, relationLabel, visibleConceptIds, type MapConcept, type ProblemKnowledgeMap } from "@/lib/learning/knowledge-map";
 import type { LearningSession } from "@/lib/learning/types";
+import {
+  aggregatePersonalWeakKnowledgeProfile,
+  findConceptHistoryInProfile,
+  type PersonalWeakKnowledgeProfile,
+} from "@/lib/learning/weak-knowledge-profile";
 import { KnowledgeDetailSheet } from "./knowledge-detail-sheet";
 import { RichLearningText } from "./lazy-rich-learning-text";
 import styles from "./problem-knowledge-map.module.css";
@@ -21,7 +26,7 @@ import { KnowledgeMapActivity } from "./knowledge-map-activity";
 import { KnowledgeExplanation } from "./knowledge-explanation";
 import { useKnowledgeMapCamera } from "./use-knowledge-map-camera";
 import { KnowledgeMapPathView } from "./knowledge-map-path-view";
-import { saveTutorProblemToNotebook } from "@/lib/browser/sheet-notebook-bridge";
+import { readAllNotebookProfileItems, saveTutorProblemToNotebook } from "@/lib/browser/sheet-notebook-bridge";
 
 const noDelete = null;
 const proOptions = { hideAttribution: true };
@@ -37,6 +42,7 @@ export function ProblemKnowledgeMapPage({
   onClose,
   initialFocus,
   onAskConcept,
+  onOpenWeakMap,
   askDisabled,
 }: {
   session: LearningSession;
@@ -44,10 +50,11 @@ export function ProblemKnowledgeMapPage({
   onClose: () => void;
   initialFocus?: MapFocus;
   onAskConcept?: (concept: MapConcept) => void;
+  onOpenWeakMap?: (conceptTitle: string) => void;
   askDisabled?: boolean;
 }) {
   const generation = useKnowledgeMap(session, stateToken);
-  return <KnowledgeMapDialog generation={generation} onClose={onClose} initialFocus={initialFocus} onAskConcept={onAskConcept} askDisabled={askDisabled}/>;
+  return <KnowledgeMapDialog generation={generation} onClose={onClose} initialFocus={initialFocus} onAskConcept={onAskConcept} onOpenWeakMap={onOpenWeakMap} askDisabled={askDisabled}/>;
 }
 
 export function KnowledgeMapDialog({
@@ -55,12 +62,14 @@ export function KnowledgeMapDialog({
   onClose,
   initialFocus,
   onAskConcept,
+  onOpenWeakMap,
   askDisabled = false,
 }: {
   generation: ReturnType<typeof useKnowledgeMap>;
   onClose: () => void;
   initialFocus?: MapFocus;
   onAskConcept?: (concept: MapConcept) => void;
+  onOpenWeakMap?: (conceptTitle: string) => void;
   askDisabled?: boolean;
 }) {
   const t = useUiText();
@@ -90,6 +99,12 @@ export function KnowledgeMapDialog({
         onAskConcept(concept);
       }
     : undefined;
+  const handleOpenWeakMap = onOpenWeakMap
+    ? (conceptTitle: string) => {
+        close();
+        onOpenWeakMap(conceptTitle);
+      }
+    : undefined;
   return createPortal(<dialog ref={dialog} tabIndex={-1} className={styles.page} aria-labelledby="knowledge-map-title" onCancel={(e) => { e.preventDefault(); close(); }}>
     <header className={styles.header}>
       <button onClick={close} aria-label={t("返回对话")} className={styles.back}><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m14 6-6 6 6 6" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/></svg><span>{t("返回")}</span></button>
@@ -99,7 +114,7 @@ export function KnowledgeMapDialog({
         <button type="button" aria-pressed={viewMode === "path"} className={viewMode === "path" ? styles.viewSwitchActive : ""} onClick={() => setViewMode("path")}>{t("闯关路径")}</button>
       </div>
     </header>
-    <MapCanvas key={`${generation.snapshot.key}:${generation.attempt}:${generation.saved ? "cached" : "live"}`} generation={generation} initialFocus={initialFocus} viewMode={viewMode} onAskConcept={handleAskConcept} askDisabled={askDisabled}/>
+    <MapCanvas key={`${generation.snapshot.key}:${generation.attempt}:${generation.saved ? "cached" : "live"}`} generation={generation} initialFocus={initialFocus} viewMode={viewMode} onAskConcept={handleAskConcept} onOpenWeakMap={handleOpenWeakMap} askDisabled={askDisabled}/>
   </dialog>, document.body);
 }
 
@@ -110,12 +125,14 @@ function MapCanvas({
   initialFocus,
   viewMode,
   onAskConcept,
+  onOpenWeakMap,
   askDisabled,
 }: {
   generation: ReturnType<typeof useKnowledgeMap>;
   initialFocus?: MapFocus;
   viewMode: "graph" | "path";
   onAskConcept?: (concept: MapConcept) => void;
+  onOpenWeakMap?: (conceptTitle: string) => void;
   askDisabled: boolean;
 }) {
   const t = useUiText();
@@ -164,7 +181,89 @@ function MapCanvas({
   const [entryFocus] = useState(() => complete ? initialFocus : undefined);
   const [selection, setSelection] = useState<{ id: string | null } | null>(null);
   const selected = rootPreview ? null : selection ? selection.id : findMapFocus(map.nodes, entryFocus)?.id ?? null;
-  const setSelected = useCallback((id: string | null) => { interacted.current = true; setSelection({ id }); }, []);
+  const [navStack, setNavStack] = useState<string[]>([]);
+  const [detailTabByNode, setDetailTabByNode] = useState<{ id: string | null; tab: "learn" | "practice" }>({ id: null, tab: "learn" });
+  const detailTab = detailTabByNode.id === selected ? detailTabByNode.tab : "learn";
+  const setDetailTab = useCallback((tab: "learn" | "practice") => {
+    setDetailTabByNode({ id: selected, tab });
+  }, [selected]);
+  const setSelected = useCallback((id: string | null) => {
+    interacted.current = true;
+    setNavStack([]);
+    setSelection({ id });
+  }, []);
+  const expandAncestorsOf = useCallback((targetId: string) => {
+    setExpansion(prev => {
+      const next = { ...prev };
+      let changed = false;
+      const queue = [targetId];
+      const seen = new Set<string>(queue);
+      while (queue.length) {
+        const cur = queue.shift()!;
+        for (const edge of map.edges) {
+          if (edge.to === cur) {
+            if (next[edge.from] === false) {
+              next[edge.from] = true;
+              changed = true;
+            }
+            if (!seen.has(edge.from)) {
+              seen.add(edge.from);
+              queue.push(edge.from);
+            }
+          }
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [map.edges]);
+  const navigateToConcept = useCallback((targetId: string) => {
+    if (!map.nodes.some(n => n.id === targetId)) return;
+    interacted.current = true;
+    expandAncestorsOf(targetId);
+    if (selected && selected !== targetId) {
+      setNavStack(prev => [...prev.slice(-7), selected]);
+    }
+    setSelection({ id: targetId });
+    setDetailTabByNode({ id: targetId, tab: "learn" });
+  }, [expandAncestorsOf, map.nodes, selected]);
+  const navigateBackInSheet = useCallback(() => {
+    if (!navStack.length) return;
+    const previousId = navStack[navStack.length - 1];
+    expandAncestorsOf(previousId);
+    setNavStack(prev => prev.slice(0, -1));
+    setSelection({ id: previousId });
+    setDetailTabByNode({ id: previousId, tab: "learn" });
+  }, [expandAncestorsOf, navStack]);
+  const [personalProfile, setPersonalProfile] = useState<PersonalWeakKnowledgeProfile | null>(null);
+  const profileRequestedRef = useRef(false);
+  const hasWeakMapHandler = Boolean(onOpenWeakMap);
+  const hasSelectedNode = Boolean(selected);
+  useEffect(() => {
+    // Load cross-problem weak profile lazily only once a node card is opened and the map stream
+    // has settled, so it never competes with initial graph streaming.
+    if (!hasWeakMapHandler || !complete || !hasSelectedNode || profileRequestedRef.current) return;
+    let active = true;
+    let settled = false;
+    const timer = window.setTimeout(() => {
+      if (!active || profileRequestedRef.current) return;
+      profileRequestedRef.current = true;
+      void readAllNotebookProfileItems(2500)
+        .then((res) => {
+          settled = true;
+          if (!active || !res.items.length) return;
+          setPersonalProfile(aggregatePersonalWeakKnowledgeProfile(res.items));
+        })
+        .catch(() => {
+          settled = true;
+          // Optional personal history lookup must never disturb the knowledge map.
+        });
+    }, 0);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+      if (!settled) profileRequestedRef.current = false;
+    };
+  }, [hasWeakMapHandler, complete, hasSelectedNode]);
   const [flow, setFlow] = useState<ReactFlowInstance<ConceptNode> | null>(null);
   const [zoom, setZoom] = useState(100);
   const positionsRef = useRef(positions);
@@ -228,6 +327,34 @@ function MapCanvas({
   }, [flow, map.nodes.length, visible, placed, measured]);
   useKnowledgeMapCamera({ flow, canvas: canvasRef, target: viewMode === "graph" && activeNodeId ? { id: activeNodeId, position: placed[activeNodeId] ?? { x: 0, y: 0 }, measured: measured[activeNodeId] } : undefined, complete, error, selected, interacted, recoverView });
   const focus = map.nodes.find(n => n.id === selected && visible.has(n.id));
+  const previousConcept = navStack.length ? map.nodes.find(n => n.id === navStack[navStack.length - 1]) ?? null : null;
+  const nextRecommended = useMemo(
+    () => (focus ? pickNextRecommendedConcept(map, focus.id, mastery, stuckIds) : null),
+    [focus, map, mastery, stuckIds],
+  );
+  const focusHistoryNode = useMemo(
+    () => (focus ? findConceptHistoryInProfile(personalProfile, focus.title) : null),
+    [focus, personalProfile],
+  );
+  const focusRelatedLinks = useMemo(() => {
+    if (!focus) return [];
+    return map.edges
+      .filter(e => e.from === focus.id || e.to === focus.id)
+      .map(e => {
+        const isPrereqTarget = e.from === focus.id;
+        const targetId = isPrereqTarget ? e.to : e.from;
+        const target = map.nodes.find(n => n.id === targetId);
+        if (!target) return null;
+        return {
+          key: `${e.from}:${e.to}`,
+          target,
+          direction: isPrereqTarget ? ("prereq" as const) : ("supports" as const),
+          relationText: relationLabel[e.kind],
+          reason: e.reason,
+        };
+      })
+      .filter((item): item is NonNullable<typeof item> => Boolean(item));
+  }, [focus, map.edges, map.nodes]);
   useEffect(() => {
     if (viewMode !== "graph" || !selected || !flow) return;
     // The bottom card changes canvas height. Keep the selected node in the
@@ -257,7 +384,168 @@ function MapCanvas({
       <div className={styles.tools} role="group" aria-label={t("图谱视图工具")}><button aria-label={t("缩小图谱")} onClick={() => { interacted.current = true; void flow?.zoomOut({ duration: duration() }); }}>−</button><span className={styles.zoomReadout}>{zoom}%</span><button aria-label={t("放大图谱")} onClick={() => { interacted.current = true; void flow?.zoomIn({ duration: duration() }); }}>＋</button><i/><button disabled={!map.nodes.length} onClick={() => { interacted.current = true; recoverView(); }}>{t("查看全图")}</button><button className={touchNarrow ? styles.desktopOnlyTool : ""} disabled={!map.nodes.length} onClick={() => { interacted.current = true; const arranged = plan ? slots : arrangeConcepts(map); positionsRef.current = arranged; setPositions(arranged); setAnnouncement("已恢复整齐布局，知识关系没有改变。"); recoverView(); }}>{t("整理")}</button><KnowledgeMapExport map={generation.map ?? emptyMap} positions={placed} complete={complete} nodeTypes={nodeTypes} problemText={snapshot.session.problem.text} mastery={mastery} stuckIds={stuckIds}/></div>
       <div className={styles.hint}>{t(touchNarrow ? "点卡片看详解 · 拖空白移动 · 双指缩放" : "拖节点排布 · 拖空白移动 · 双指缩放")}</div>
     </div> : <KnowledgeMapPathView map={map} selected={selected} mastery={mastery} stuckIds={stuckIds} complete={complete} rootPreview={rootPreview} onSelect={setSelected}/>}
-    {focus && <KnowledgeDetailSheet key={focus.id} title={focus.title} onClose={() => setSelected(null)}><KnowledgeExplanation key={`${cacheKey}:${focus.id}`} focus={focus} map={map} stateToken={stateToken} cacheKey={cacheKey} partial={!complete} mastery={mastery[focus.id] ?? "unseen"} isStuckPoint={stuckIds.has(focus.id)} onMasteryChange={nextStatus => { setConceptMastery(focus.id, nextStatus); setAnnouncement(nextStatus === "mastered" ? `已点亮“${focus.title}”过关状态` : nextStatus === "weak" ? `已将“${focus.title}”标记为薄弱` : `已重置“${focus.title}”标记`); }} onAskConcept={onAskConcept} askDisabled={askDisabled}/>{focus.evidence && <blockquote><small>{t("对应本题条件")}</small><RichLearningText text={focus.evidence}/></blockquote>}{map.edges.filter(e => e.from === focus.id || e.to === focus.id).map(e => <div className={styles.relation} key={`${e.from}:${e.to}`}><p><strong>{map.nodes.find(n => n.id === e.from)?.title}</strong> → <strong>{map.nodes.find(n => n.id === e.to)?.title}</strong></p><span>{t(relationLabel[e.kind])}</span><RichLearningText text={e.reason}/></div>)}</KnowledgeDetailSheet>}
+    {focus && (() => {
+      const focusMastery = mastery[focus.id] ?? "unseen";
+      const focusStuck = stuckIds.has(focus.id);
+      const headerBadge = focusMastery === "mastered"
+        ? <span className={`${styles.sheetStatusPill} ${styles.sheetStatusMastered}`}>✓ {t("已过关")}</span>
+        : focusStuck
+          ? <span className={`${styles.sheetStatusPill} ${styles.sheetStatusStuck}`}>● {t("本题卡点")}</span>
+          : focusMastery === "weak"
+            ? <span className={`${styles.sheetStatusPill} ${styles.sheetStatusWeak}`}>⚑ {t("已标薄弱")}</span>
+            : null;
+      return (
+        <KnowledgeDetailSheet
+          key={focus.id}
+          title={focus.title}
+          badge={headerBadge}
+          breadcrumb={previousConcept ? { label: previousConcept.title, onBack: navigateBackInSheet } : null}
+          tabs={
+            <div className={styles.detailTabGroup} role="tablist" aria-label={t("知识卡片视图")}>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={detailTab === "learn"}
+                className={detailTab === "learn" ? styles.detailTabActive : ""}
+                onClick={() => setDetailTab("learn")}
+              >
+                {t("看懂原理")}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={detailTab === "practice"}
+                className={detailTab === "practice" ? styles.detailTabActive : ""}
+                onClick={() => setDetailTab("practice")}
+              >
+                {t("1 题秒测")}
+                {focusMastery === "mastered" && <span className={styles.detailTabCheck} aria-hidden="true">✓</span>}
+              </button>
+            </div>
+          }
+          footer={
+            <div className={styles.stickyActionBar}>
+              <div className={styles.stickyMasteryRow} role="group" aria-label={t("知识点掌握标记")}>
+                <button
+                  type="button"
+                  aria-pressed={focusMastery === "mastered"}
+                  className={`${styles.stickyBtn} ${focusMastery === "mastered" ? styles.stickyBtnMastered : ""}`}
+                  onClick={() => {
+                    const nextStatus = focusMastery === "mastered" ? "unseen" : "mastered";
+                    setConceptMastery(focus.id, nextStatus);
+                    setAnnouncement(nextStatus === "mastered" ? `已点亮“${focus.title}”过关状态` : `已重置“${focus.title}”标记`);
+                  }}
+                >
+                  {focusMastery === "mastered" ? `✓ ${t("已过关")}` : `✓ ${t("我懂了")}`}
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={focusMastery === "weak"}
+                  className={`${styles.stickyBtn} ${focusMastery === "weak" ? styles.stickyBtnWeak : ""}`}
+                  onClick={() => {
+                    const nextStatus = focusMastery === "weak" ? "unseen" : "weak";
+                    setConceptMastery(focus.id, nextStatus);
+                    setAnnouncement(nextStatus === "weak" ? `已将“${focus.title}”标记为薄弱` : `已重置“${focus.title}”标记`);
+                  }}
+                >
+                  {focusMastery === "weak" ? `⚑ ${t("已标薄弱")}` : `⚑ ${t("标为薄弱")}`}
+                </button>
+              </div>
+              {onAskConcept && (
+                <button
+                  type="button"
+                  disabled={askDisabled}
+                  className={`knowledge-ask-back-sticky ${styles.stickyAskBtn}`}
+                  onClick={() => onAskConcept(focus)}
+                >
+                  <span>{askDisabled ? t("等待当前讲解完成后可细讲") : t("不太懂这个点，让小逗号细讲")}</span>
+                  {!askDisabled && <span aria-hidden="true">→</span>}
+                </button>
+              )}
+            </div>
+          }
+          onClose={() => setSelected(null)}
+        >
+          <KnowledgeExplanation
+            key={`${cacheKey}:${focus.id}`}
+            focus={focus}
+            map={map}
+            stateToken={stateToken}
+            cacheKey={cacheKey}
+            partial={!complete}
+            mastery={focusMastery}
+            isStuckPoint={focusStuck}
+            activeTab={detailTab}
+            hideInlineActions
+            nextConcept={nextRecommended ? { id: nextRecommended.id, title: nextRecommended.title } : null}
+            onJumpNext={navigateToConcept}
+            historyNode={focusHistoryNode}
+            onOpenWeakMap={onOpenWeakMap}
+            onMasteryChange={nextStatus => {
+              setConceptMastery(focus.id, nextStatus);
+              setAnnouncement(nextStatus === "mastered" ? `已点亮“${focus.title}”过关状态` : nextStatus === "weak" ? `已将“${focus.title}”标记为薄弱` : `已重置“${focus.title}”标记`);
+            }}
+            onAskConcept={onAskConcept}
+            askDisabled={askDisabled}
+          />
+          {detailTab === "learn" && (focusRelatedLinks.length > 0 || nextRecommended) && (
+            <section className={`knowledge-roam-section ${styles.roamSection}`} aria-label={t("知识漫游导航")}>
+              {focusRelatedLinks.length > 0 && (
+                <>
+                  <h3 className={styles.roamHeading}>{t("顺着图谱继续看")}</h3>
+                  <div className={styles.roamList}>
+                    {focusRelatedLinks.map(item => {
+                      const targetMastery = mastery[item.target.id] ?? "unseen";
+                      const targetStuck = stuckIds.has(item.target.id);
+                      return (
+                        <button
+                          key={item.key}
+                          type="button"
+                          className={`knowledge-roam-card ${styles.roamCard}`}
+                          onClick={() => navigateToConcept(item.target.id)}
+                        >
+                          <div className={styles.roamCardTop}>
+                            <span className={`${styles.roamDirPill} ${item.direction === "prereq" ? styles.roamDirPrereq : styles.roamDirSupports}`}>
+                              {item.direction === "prereq" ? t("先看前置") : t("它支撑了")}
+                            </span>
+                            <strong className={styles.roamTargetTitle}>{item.target.title}</strong>
+                            {targetMastery === "mastered" ? (
+                              <span className={styles.roamMiniMastered}>✓</span>
+                            ) : targetStuck ? (
+                              <span className={styles.roamMiniStuck}>●</span>
+                            ) : targetMastery === "weak" ? (
+                              <span className={styles.roamMiniWeak}>⚑</span>
+                            ) : null}
+                            <span className={styles.roamArrow} aria-hidden="true">→</span>
+                          </div>
+                          <div className={styles.roamReason}>
+                            <span>{t(item.relationText)} · </span>
+                            <RichLearningText text={item.reason} compact/>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </>
+              )}
+              {nextRecommended && (
+                <button
+                  type="button"
+                  className={`knowledge-next-recommended ${styles.nextRecBtn}`}
+                  onClick={() => navigateToConcept(nextRecommended.id)}
+                >
+                  <span className={styles.nextRecCopy}>
+                    <small>{t("推荐下一待攻克")}</small>
+                    <strong>{nextRecommended.title}</strong>
+                  </span>
+                  <span aria-hidden="true">→</span>
+                </button>
+              )}
+            </section>
+          )}
+        </KnowledgeDetailSheet>
+      );
+    })()}
     <footer className={styles.footer}>
       <div className={styles.footerMain}>
         {notebookFeedback ? <strong>{notebookFeedback}</strong> : <span>{notice ? t(notice) : t("每次进入自动整理 · 浏览图谱不改变学习进度")}</span>}

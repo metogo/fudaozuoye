@@ -291,6 +291,7 @@ export function EducationChatApp() {
   );
   const [sheetSession, setSheetSession] = useState<SheetCheckSessionState | null>(null);
   const [weakMapOpen, setWeakMapOpen] = useState(false);
+  const [weakMapFocusConcept, setWeakMapFocusConcept] = useState<string | undefined>(undefined);
   const [directLaunchOverlay, setDirectLaunchOverlay] = useState<"practice" | "weak-map" | null>(null);
   const [practiceSheetState, setPracticeSheetState] = useState<{
     items: PracticeSheetSourceItem[];
@@ -1955,6 +1956,10 @@ export function EducationChatApp() {
           setSheetCheckOpen(true);
         } : undefined}
         onOpenPersonalCenter={() => openPersonalCenter("overview", "profile")}
+        onOpenWeakMap={(conceptTitle) => {
+          setWeakMapFocusConcept(conceptTitle);
+          setWeakMapOpen(true);
+        }}
         sheetSessionBanner={
           sheetBetaEnabled && sheetSession && messages.length > 0
             ? {
@@ -2022,6 +2027,7 @@ export function EducationChatApp() {
         <ImageCropper
           file={cropFile.file}
           onConfirm={(blob, previewUrl) => receiveImage(blob, previewUrl, cropFile.replaceProblem)}
+          onReplaceFile={(file) => setCropFile((prev) => (prev ? { ...prev, file } : { file, replaceProblem: false }))}
           onCancel={() => setCropFile(null)}
         />
       )}{" "}
@@ -2033,7 +2039,8 @@ export function EducationChatApp() {
               ? "只保留你的作答"
               : "只保留想问的位置"
           }
-          hint="拖动框移动，拖四角精确调整"
+          hint="拖动框移动，拖四边或四角精确调整"
+          onReplaceFile={(file) => setResponseCrop((prev) => (prev ? { ...prev, file } : null))}
           confirmLabel={
             responseCrop.intent === "answer" ? "使用这份作答" : "发送这张图片"
           }
@@ -2179,9 +2186,14 @@ export function EducationChatApp() {
       )}
       {weakMapOpen && (
         <WeakKnowledgeMapModal
-          onClose={() => setWeakMapOpen(false)}
+          initialConceptTitle={weakMapFocusConcept}
+          onClose={() => {
+            setWeakMapOpen(false);
+            setWeakMapFocusConcept(undefined);
+          }}
           onLaunchPracticeSheet={(payload) => {
             setWeakMapOpen(false);
+            setWeakMapFocusConcept(undefined);
             setPracticeBetaEnabled(true);
             setPracticeSheetState({
               items: payload.items,

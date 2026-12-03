@@ -31,12 +31,13 @@ import { KnowledgeMapPreview } from "./knowledge-map-preview";
 import { ConversationMapPending } from "./conversation-map-pending";
 import { FirstExplanationPending, hasExplanationBody } from "./first-explanation-pending";
 import readingStyles from "./first-explanation-pending.module.css";
-import { OriginalQuestion } from "./original-question";
+import { OriginalQuestion, OriginalQuestionOverlay } from "./original-question";
 import { RepairOriginalQuestion } from "./repair-original-question";
 import { supportsRectangleExperiment } from "@/lib/learning/rectangle-experiment";
 import type { MapFocus } from "@/lib/learning/knowledge-map-preview";
 import type { PayAbVariant, WechatUserEntitlement } from "@/lib/learning/wechat/types";
-import { formatDateZh } from "@/lib/browser/pay-ab";
+import { formatDateZh, withPayAbParam } from "@/lib/browser/pay-ab";
+import { saveTutorProblemToNotebook } from "@/lib/browser/sheet-notebook-bridge";
 import { WechatEnvBanner } from "./wechat-env-guide";
 const StepBlank = createOptionalLearningFeature<ComponentProps<typeof import("./step-blank").StepBlank>>(() => import("./step-blank").then(module => ({ default: module.StepBlank })), "步骤练习");
 const ConversationExport = createOptionalLearningFeature<ComponentProps<typeof import("./conversation-export").ConversationExport>>(() => import("./conversation-export").then(module => ({ default: module.ConversationExport })), "对话导出");
@@ -97,6 +98,7 @@ interface LearningChatProps {
   onWhiteboard: (intent: "answer" | "question") => void;
   onOpenSheetCheck?: () => void;
   onOpenPersonalCenter?: () => void;
+  onOpenWeakMap?: (conceptTitle?: string) => void;
   onSend: (text: string) => void | boolean | Promise<void | boolean>;
   onQuestion: (text: string, quote?: string) => void;
   onChoice: (gate: LearningGate, choice: LearningChoice) => void;
@@ -115,6 +117,9 @@ export function LearningChat(props: LearningChatProps) {
   const [knowledgeMapOpen, setKnowledgeMapOpen] = useState(false);
   const [knowledgeMapFocus, setKnowledgeMapFocus] = useState<MapFocus | undefined>();
   const [exportOpen, setExportOpen] = useState(false);
+  const [originalOverlayKey, setOriginalOverlayKey] = useState<string | null>(null);
+  const [pacingMenuKey, setPacingMenuKey] = useState<string | null>(null);
+  const pacingMenuRef = useRef<HTMLDivElement | null>(null);
   const [input, setInput] = useState(() => isHome ? homeExamples[0].problem : "");
   const [inputOnHome, setInputOnHome] = useState(isHome);
   // Home examples are drafts, never answers in a newly opened lesson.
@@ -168,6 +173,26 @@ export function LearningChat(props: LearningChatProps) {
   const firstMessage = visibleChatMessages[0];
   const originalQuestion = firstMessage?.role === "user" && !firstMessage.reference && firstMessage.status !== "error" && !props.reviewProblem
     && !(props.retryLabel && props.retryMessageId === firstMessage.id) ? firstMessage : null;
+  const activeProblemKey = props.session?.requestId ?? originalQuestion?.id ?? "home";
+  const originalOverlayOpen = !isHome && originalOverlayKey === activeProblemKey;
+  const pacingMenuOpen = !isHome && pacingMenuKey === activeProblemKey;
+  useEffect(() => {
+    if (!pacingMenuOpen) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (pacingMenuRef.current && event.target instanceof Node && !pacingMenuRef.current.contains(event.target)) {
+        setPacingMenuKey(null);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setPacingMenuKey(null);
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [pacingMenuOpen]);
   const openKnowledgeMap = useCallback((focus?: MapFocus) => { setKnowledgeMapFocus(focus); setKnowledgeMapOpen(true); }, []);
   const activeSuggestions = useMemo(() => {
     const activeIds = new Set(props.session?.flow.suggestedQuestions?.map((item) => item.id));
@@ -300,6 +325,16 @@ export function LearningChat(props: LearningChatProps) {
     props.onFile(file);
   };
 
+  const retakeFileChange = (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.currentTarget.value = "";
+    if (!file) return;
+    if (!file.type.startsWith("image/")) return setFileError("请选择图片文件");
+    if (file.size > 20 * 1024 * 1024) return setFileError("图片不能超过 20MB");
+    setFileError("");
+    props.onFile(file, true);
+  };
+
   const responsePhotoChange = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     event.currentTarget.value = "";
@@ -350,7 +385,61 @@ export function LearningChat(props: LearningChatProps) {
         )}
         <CommaCompanion className="brand-mark" thinking={props.busy} canCelebrate={!props.notice && !hasPendingRetry} vip={effectiveVip}/>
         {isHome && <span className="home-brand whitespace-nowrap text-xs font-semibold tracking-wide text-stone-600">{t("专注作业")}</span>}
-        {!isHome && props.session && <span className="block truncate text-[10px] font-medium text-stone-400">{t("模型识别为{grade}题", { grade: t(gradeBandLabels[props.session.problem.gradeBand]) })}</span>}
+        {!isHome && props.session && (
+          <div ref={pacingMenuRef} className="relative min-w-0">
+            <button
+              type="button"
+              disabled={props.busy}
+              aria-expanded={pacingMenuOpen}
+              aria-haspopup="menu"
+              onClick={() => setPacingMenuKey((current) => (current === activeProblemKey ? null : activeProblemKey))}
+              className="lesson-grade-pill inline-flex max-w-full items-center gap-1 rounded-full border border-stone-200/80 bg-white/80 px-2.5 py-1 text-[10px] font-medium text-stone-500 transition hover:border-emerald-300 hover:text-emerald-900 disabled:opacity-55"
+            >
+              <span className="truncate">{t("模型识别为{grade}题", { grade: t(gradeBandLabels[props.session.problem.gradeBand]) })}</span>
+              <ChevronIcon className={`h-2.5 w-2.5 shrink-0 transition-transform ${pacingMenuOpen ? "rotate-90" : ""}`}/>
+            </button>
+            {pacingMenuOpen && !props.busy && (
+              <div
+                role="menu"
+                aria-label={t("微调讲解深度")}
+                className="lesson-pacing-menu absolute left-0 top-[calc(100%+6px)] z-30 w-52 rounded-2xl border border-stone-200 bg-white p-1.5 shadow-xl"
+              >
+                <p className="px-2.5 py-1 text-[10px] font-medium text-stone-400">{t("学段判偏了？微调讲法")}</p>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setPacingMenuKey(null);
+                    props.onQuestion(t("这道题对我来说有点难，请用更通俗、像给低年级同学讲一样的方式，把刚才的关键思路重新讲一遍。"));
+                  }}
+                  className="flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-left text-xs font-medium text-stone-700 transition hover:bg-emerald-50 hover:text-emerald-900"
+                >
+                  <span>{t("换更通俗的讲法")}</span>
+                  <span className="text-[10px] text-stone-400">{t("更易懂")}</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setPacingMenuKey(null);
+                    const formulaSubject = ["math", "physics", "chemistry"].includes(props.session!.problem.subject);
+                    props.onQuestion(
+                      t(
+                        formulaSubject
+                          ? "请用更精炼的标准学科公式和严谨步骤，把这道题的关键推导梳理一遍。"
+                          : "请用更精炼的标准学科思路和严谨步骤，把这道题的关键分析梳理一遍。",
+                      ),
+                    );
+                  }}
+                  className="flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-left text-xs font-medium text-stone-700 transition hover:bg-emerald-50 hover:text-emerald-900"
+                >
+                  <span>{t(["math", "physics", "chemistry"].includes(props.session.problem.subject) ? "用标准公式讲" : "用标准步骤讲")}</span>
+                  <span className="text-[10px] text-stone-400">{t("更严谨")}</span>
+                </button>
+              </div>
+            )}
+          </div>
+        )}
       </div>
       <div className="chat-header-actions flex shrink-0 items-center gap-1.5">
         {isHome && props.payAccount?.abVariant === "pay" ? (
@@ -371,6 +460,18 @@ export function LearningChat(props: LearningChatProps) {
               <ProfileGlyph className="h-4 w-4" />
             </button>
           )
+        )}
+        {!isHome && originalQuestion && (
+          <button
+            type="button"
+            onClick={() => setOriginalOverlayKey(activeProblemKey)}
+            aria-label={t("对照原题")}
+            title={t("随时浮层对照原题")}
+            className="chat-original-overlay-trigger flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-xl px-2 text-xs font-medium text-stone-600 transition hover:bg-white hover:text-emerald-800"
+          >
+            <BookIcon className="h-[17px] w-[17px]"/>
+            <span className="hidden min-[480px]:inline">{t("原题")}</span>
+          </button>
         )}
         {props.messages.length > 0 && <button type="button" onClick={() => setExportOpen(true)} aria-label={t("导出 PDF")} title={t("导出当前全部对话")} className="chat-export-trigger flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-xl px-2 text-xs font-medium text-stone-500 transition hover:bg-white hover:text-emerald-800"><DownloadIcon className="h-[18px] w-[18px]"/><span className="hidden min-[380px]:inline">{t("导出 PDF")}</span></button>}
         {props.session && <button type="button" onClick={props.onNewProblem} aria-label={t("开始新题")} title={t("开始新题")} className="chat-new-problem min-h-11 rounded-xl px-3 text-xs font-semibold text-stone-500 transition hover:bg-white hover:text-stone-900"><RefreshIcon className="h-[18px] w-[18px]"/><span>{t("开始新题")}</span></button>}
@@ -418,14 +519,25 @@ export function LearningChat(props: LearningChatProps) {
         )}
         {originalQuestion && <OriginalQuestion key={originalQuestion.id} message={originalQuestion} problem={props.session?.problem}/>}
         {originalQuestion && <RepairOriginalQuestion key={`repair:${originalQuestion.id}`} message={originalQuestion} problem={props.session?.problem} busy={props.busy} onFile={props.onFile}/>}
+        {!props.reviewProblem && firstLessonComplete && props.session?.problem.childWork?.trim() && (
+          <aside className="child-work-diagnostic flex items-start gap-2.5 rounded-2xl border border-amber-200/80 bg-amber-50/70 px-3.5 py-2.5 text-xs text-amber-950" aria-label={t("已识别学生作答")}>
+            <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500" aria-hidden="true"/>
+            <div className="min-w-0 flex-1">
+              <p className="font-semibold text-amber-900">{t("已看到你的作答 · 顺着你的思路定位卡点")}</p>
+              <p className="mt-0.5 line-clamp-2 text-[11.5px] leading-5 text-amber-900/85">
+                {props.session.problem.childWork.trim()}
+              </p>
+            </div>
+          </aside>
+        )}
         {!props.reviewProblem && (props.session && props.stateToken
-          ? <ConversationKnowledgeMap key={`map:${props.session.requestId}:${JSON.stringify(props.session.problem)}`} session={props.session} stateToken={props.stateToken} enabled={firstLessonComplete || knowledgeMapOpen} messages={visibleChatMessages} hideGuide={solutionDisplay === "locked"} open={knowledgeMapOpen} focus={knowledgeMapFocus} onOpen={openKnowledgeMap} onClose={() => setKnowledgeMapOpen(false)} askDisabled={props.busy || hasPendingRetry} onAskConcept={(concept) => { props.onQuestion(`我不太懂知识图谱里的「${concept.title}」，能结合这道题帮我用更简单的话细讲一下吗？`, concept.evidence || undefined); }}/>
+          ? <ConversationKnowledgeMap key={`map:${props.session.requestId}:${JSON.stringify(props.session.problem)}`} session={props.session} stateToken={props.stateToken} enabled={firstLessonComplete || knowledgeMapOpen} messages={visibleChatMessages} hideGuide={solutionDisplay === "locked"} open={knowledgeMapOpen} focus={knowledgeMapFocus} onOpen={openKnowledgeMap} onClose={() => setKnowledgeMapOpen(false)} askDisabled={props.busy || hasPendingRetry} onOpenWeakMap={props.onOpenWeakMap} onAskConcept={(concept) => { props.onQuestion(`我不太懂知识图谱里的「${concept.title}」，能结合这道题帮我用更简单的话细讲一下吗？`, concept.evidence || undefined); }}/>
           : props.busy && !props.session ? <ConversationMapPending/> : null)}
         <MessageList messages={visibleChatMessages} initialReading={Boolean(initialReading)} originalQuestionId={originalQuestion?.id} solutionDisplay={solutionDisplay} retryMessageId={props.retryLabel ? props.retryMessageId : null} busy={props.busy} onRetry={props.retryLabel ? props.onRetry : undefined}/>
         {props.reviewProblem && (props.reviewProblem.missingVisualInformation?.length
           ? <MissingProblemImage problem={props.reviewProblem} onFileChange={fileChange} busy={props.busy}/>
-          : <RecognitionReview problem={props.reviewProblem} onConfirm={props.onConfirmProblem} busy={props.busy}/>)}
-        {initialReading ? <FirstExplanationPending label={props.loadingLabel} text={visibleChatMessages.find(message => message.role === "assistant" && message.kind === "assistant" && message.status === "streaming")?.text}/> : <ChatThinking active={props.busy && !hasActiveChatStream && !hasAssistantOutputForCurrentTurn} label={props.loadingLabel}/>}
+          : <RecognitionReview key={`${firstMessage?.id ?? "review"}:${props.reviewProblem.text}`} problem={props.reviewProblem} imageUrl={firstMessage?.role === "user" ? firstMessage.imageUrl : undefined} onRetake={retakeFileChange} onConfirm={props.onConfirmProblem} busy={props.busy}/>)}
+        {initialReading ? <FirstExplanationPending label={props.loadingLabel} photoUrl={originalQuestion?.imageUrl} onCancel={props.onNewProblem} text={visibleChatMessages.find(message => message.role === "assistant" && message.kind === "assistant" && message.status === "streaming")?.text}/> : <ChatThinking active={props.busy && !hasActiveChatStream && !hasAssistantOutputForCurrentTurn} label={props.loadingLabel}/>}
         {isPreparingNextTurn && gate?.kind !== "step_answer" && <NextTurnPlaceholder/>}
         {(!props.busy || gate?.kind === "step_answer") && (!hasPendingRetry || gate?.kind === "step_answer") && gate && <GateCard busy={props.busy} onTranscribeStep={props.onTranscribeStep} gate={gate} answerChoices={answerChoices} choicesDerivedFromPrompt={choicesDerivedFromPrompt} allowFullSolution={!props.session?.flow.viewedSolution} illustrationAvailability={props.illustrationAvailability ?? { available: true }} onChoice={props.onChoice} onAnswer={props.onSend}
           knowledgeMapAction={!props.busy && !hasPendingRetry && !props.reviewProblem && props.session && props.stateToken ? <KnowledgeMapPreview key={`map-preview:${props.session.requestId}`} session={props.session} onOpen={openKnowledgeMap}/> : null}/>}
@@ -435,13 +547,20 @@ export function LearningChat(props: LearningChatProps) {
           && visibleChatMessages.some(message => message.role === "assistant" && message.kind === "assistant" && message.status === "complete")
           && <RectangleExperiment key={`rect-exp:${props.session.requestId}`} disabled={props.busy} onAsk={props.onQuestion}/>}
         {BOARD_UI_ENABLED && !props.busy && !hasPendingRetry && props.onReopenBoard && props.session?.flow.stage !== "complete" && <button type="button" onClick={props.onReopenBoard} className="flex min-h-11 w-full items-center justify-between rounded-2xl border border-stone-200 bg-white/70 px-4 text-left text-[11px] font-semibold text-stone-600 transition hover:border-stone-400 hover:bg-white active:scale-[.99]"><span>{t("再次查看刚才的板书")}</span><span className="text-[9px] font-normal text-stone-400">{t("不改变当前任务")}</span></button>}
-        {!props.busy && props.session?.flow.stage === "complete" && !gate && <CompletionActions session={props.session} onTransfer={props.onRequestTransfer} onNew={props.onNewProblem}/>}
-        {!props.busy && props.session?.flow.stage === "reviewed_complete" && !gate && <ReviewCompletionActions onRetryOriginal={props.onRetryOriginal} onTransfer={props.onRequestTransfer} onNew={props.onNewProblem}/>}
+        {!props.busy && props.session?.flow.stage === "complete" && !gate && <CompletionActions session={props.session} abVariant={props.payAccount?.abVariant ?? "pay"} onTransfer={props.onRequestTransfer} onNew={props.onNewProblem}/>}
+        {!props.busy && props.session?.flow.stage === "reviewed_complete" && !gate && <ReviewCompletionActions session={props.session} abVariant={props.payAccount?.abVariant ?? "pay"} onRetryOriginal={props.onRetryOriginal} onTransfer={props.onRequestTransfer} onNew={props.onNewProblem}/>}
         {/* Async suggestions must follow all task controls so arriving questions cannot push a button out from under a tap. */}
         {showSuggestions && <div ref={suggestionsRef}><SuggestedQuestionTrail suggestions={activeSuggestions} onSuggestion={props.onSuggestion}/></div>}
       </div>}
     {exportOpen && <ConversationExport key={`export:${props.session?.requestId ?? "pending"}`} messages={props.messages} session={props.session} onClose={() => setExportOpen(false)}/>}
-    {props.session && <SelectionAsk key={`selection:${props.session.requestId}`} root={scrollRef} disabled={knowledgeMapOpen || exportOpen || Boolean(quote) || props.busy || hasPendingRetry || Boolean(props.reviewProblem)} onAsk={(text, range) => {
+    {!isHome && originalOverlayOpen && originalQuestion && (
+      <OriginalQuestionOverlay
+        message={originalQuestion}
+        problem={props.session?.problem}
+        onClose={() => setOriginalOverlayKey(null)}
+      />
+    )}
+    {props.session && <SelectionAsk key={`selection:${props.session.requestId}`} root={scrollRef} disabled={knowledgeMapOpen || exportOpen || originalOverlayOpen || Boolean(quote) || props.busy || hasPendingRetry || Boolean(props.reviewProblem)} onAsk={(text, range) => {
       if (text.length > 12000) { setFileError("选中文字过长，请将引用控制在 12000 字以内。"); return; }
       flushSync(() => {
         setSelectedQuote({ text, range, requestId: props.session!.requestId });
@@ -515,6 +634,27 @@ export function LearningChat(props: LearningChatProps) {
         </div>
       </div>}
       {currentTask && !quote && <div className="mx-auto mb-2 flex max-w-2xl items-center gap-2 px-1"><span className="h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500"/><div className="min-w-0 flex-1"><span className="mr-1.5 text-[9px] font-semibold tracking-[.08em] text-stone-400">{t("当前环节")}</span><span className="text-[11px] font-semibold text-stone-600">{t(currentTask.intent)}</span></div>{answerMode && <button type="button" disabled={props.busy} onClick={() => { setQuestionGateId(questionMode ? null : gate?.id ?? null); setSelectedQuote(null); setInput(""); textareaRef.current?.focus(); }} className="min-h-11 shrink-0 rounded-xl px-2 text-[10px] font-semibold text-stone-500 transition hover:text-stone-900 disabled:opacity-40">{questionMode ? t("返回作答") : t("改为提问")}</button>}</div>}
+      {!isHome && props.session && !props.busy && !hasPendingRetry && !props.reviewProblem && !quote && (
+        <div className="quick-followup-chips mx-auto mb-2 flex max-w-2xl items-center gap-1.5 overflow-x-auto pb-0.5" role="group" aria-label={t("快捷追问")}>
+          {(answerMode
+            ? [
+                "给我一个小提示",
+                ["math", "physics", "chemistry"].includes(props.session.problem.subject) ? "第一步该怎么列式？" : "第一步该从哪入手？",
+                "这道题的关键条件是什么？",
+              ]
+            : ["举个生活里的例子", "为什么会想到这一步？", "这步最容易错在哪？"]
+          ).map((prompt) => (
+            <button
+              key={prompt}
+              type="button"
+              onClick={() => props.onQuestion(t(prompt))}
+              className="shrink-0 rounded-full border border-emerald-900/12 bg-white/90 px-3 py-1.5 text-[11px] font-medium text-emerald-900/85 transition hover:border-emerald-500/40 hover:bg-emerald-50 active:scale-95"
+            >
+              {t(prompt)}
+            </button>
+          ))}
+        </div>
+      )}
       {isHome && <div className={`home-input-toolbar mx-auto flex max-w-2xl items-center ${props.payAccount?.abVariant === "pay" ? "justify-between gap-2" : "justify-end"}`}>
         {props.payAccount?.abVariant === "pay" && <HomeQuotaStrip account={props.payAccount}/>}
         <HomeExamples disabled={!props.ready || props.busy || hasPendingRetry} value={input} onSelect={text => { setInput(text); setFileError(""); }}/>
@@ -907,9 +1047,22 @@ function choiceDisplayText(choice: string, index: number): string {
   return stripLearningChoiceLabel(choice, index);
 }
 
-function RecognitionReview({ problem, onConfirm, busy }: { problem: ProblemSnapshot; onConfirm: (problem: ProblemSnapshot) => void; busy: boolean }) {
+function RecognitionReview({
+  problem,
+  imageUrl,
+  onRetake,
+  onConfirm,
+  busy,
+}: {
+  problem: ProblemSnapshot;
+  imageUrl?: string;
+  onRetake?: (event: ChangeEvent<HTMLInputElement>) => void;
+  onConfirm: (problem: ProblemSnapshot) => void;
+  busy: boolean;
+}) {
   const t = useUiText();
   const [text, setText] = useState(problem.text);
+  const [photoExpanded, setPhotoExpanded] = useState(false);
   const [visualUse, setVisualUse] = useState<"solving" | "context" | "unrelated">(problem.visualContext?.related ? problem.visualContext.affectsSolving ? "solving" : "context" : "unrelated");
   const [visualFacts, setVisualFacts] = useState(problem.visualContext?.facts.map((fact) => fact.text).join("\n") ?? "");
   const factLines = visualFacts.split("\n").map((line) => line.trim()).filter(Boolean);
@@ -928,6 +1081,25 @@ function RecognitionReview({ problem, onConfirm, busy }: { problem: ProblemSnaps
   });
   return <section className="recognition-review rounded-[24px] border border-amber-200 bg-amber-50/70 p-4">
     <p className="text-[10px] font-semibold tracking-[.12em] text-amber-800">{t("识别结果需要你确认")}</p>
+    {imageUrl && (
+      <div className="recognition-review__photo mt-2.5 overflow-hidden rounded-2xl border border-amber-200/80 bg-white p-2">
+        <button
+          type="button"
+          onClick={() => setPhotoExpanded((v) => !v)}
+          className="block w-full text-left"
+          aria-expanded={photoExpanded}
+        >
+          <img
+            src={imageUrl}
+            alt={t("待核对的原题照片")}
+            className={`w-full rounded-xl object-contain transition-all ${photoExpanded ? "max-h-[52dvh]" : "max-h-36"}`}
+          />
+          <span className="mt-1 block text-center text-[10px] font-medium text-amber-800/80">
+            {t(photoExpanded ? "点击收起原图对照" : "点击展开原图方便对照改字")}
+          </span>
+        </button>
+      </div>
+    )}
     <label className="mt-3 block text-[11px] font-semibold text-stone-600">{t("题目文字")}</label>
     <textarea value={text} onChange={(event) => setText(event.target.value)} rows={5} className="mt-2 w-full resize-y rounded-2xl border border-amber-200 bg-white p-3 text-sm leading-6 outline-none focus:border-amber-500"/>
     {problem.visualContext ? <div className="mt-3 rounded-2xl border border-amber-200 bg-white p-3">
@@ -945,6 +1117,13 @@ function RecognitionReview({ problem, onConfirm, busy }: { problem: ProblemSnaps
       </> : null}
     </div> : null}
     <button type="button" disabled={busy || text.trim().length < 3 || Boolean(missingRequiredVisualFacts)} onClick={confirm} className="mt-3 min-h-11 w-full rounded-xl bg-stone-950 text-sm font-semibold text-white disabled:opacity-35">{t("确认题目，开始讲解")}</button>
+    {onRetake && (
+      <label className={`mt-2 flex min-h-10 w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-amber-300/90 bg-white text-xs font-semibold text-amber-900 transition hover:bg-amber-50 ${busy ? "pointer-events-none opacity-45" : ""}`}>
+        <CameraIcon className="h-4 w-4"/>
+        <span>{t("重新拍一张更清晰的照片")}</span>
+        <input type="file" accept="image/*" disabled={busy} aria-label={t("重新拍一张更清晰的照片")} className="sr-only" onChange={onRetake}/>
+      </label>
+    )}
   </section>;
 }
 
@@ -962,16 +1141,81 @@ function NextTurnPlaceholder() {
   </section>;
 }
 
-function CompletionActions({ session, onTransfer, onNew }: { session: LearningSession; onTransfer: () => void; onNew: () => void }) {
+function SaveLessonToNotebookAction({
+  session,
+  abVariant,
+  dark = false,
+}: {
+  session: LearningSession;
+  abVariant: PayAbVariant;
+  dark?: boolean;
+}) {
+  const t = useUiText();
+  const [status, setStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
+  const notebookHref = withPayAbParam(`${process.env.NEXT_PUBLIC_BASE_PATH || ""}/cuotiben/`, abVariant);
+
+  const handleSave = async () => {
+    if (status === "saving" || status === "saved") return;
+    setStatus("saving");
+    try {
+      await saveTutorProblemToNotebook({ session });
+      setStatus("saved");
+    } catch {
+      setStatus("error");
+    }
+  };
+
+  return (
+    <div className="mt-2.5 flex flex-wrap items-center gap-2">
+      <button
+        type="button"
+        disabled={status === "saving" || status === "saved"}
+        onClick={() => void handleSave()}
+        className={`completion-save-notebook flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-semibold transition ${
+          dark
+            ? status === "saved"
+              ? "border border-emerald-400/40 bg-emerald-500/20 text-emerald-200"
+              : "border border-emerald-300/35 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25"
+            : status === "saved"
+              ? "border border-emerald-300 bg-emerald-50 text-emerald-800"
+              : "border border-emerald-900/15 bg-emerald-50/80 text-emerald-900 hover:bg-emerald-100/80"
+        }`}
+      >
+        <BookIcon className="h-3.5 w-3.5"/>
+        <span>
+          {status === "saving"
+            ? t("正在收入…")
+            : status === "saved"
+              ? t("已收入错题本 ✓")
+              : status === "error"
+                ? t("收入错题本失败，点击重试")
+                : t("一键收入错题本")}
+        </span>
+      </button>
+      {status === "saved" && (
+        <a
+          href={notebookHref}
+          className={`inline-flex min-h-10 items-center rounded-xl px-3 text-xs font-semibold underline underline-offset-4 ${
+            dark ? "text-amber-200" : "text-emerald-800"
+          }`}
+        >
+          {t("去错题本 / 出巩固卷 →")}
+        </a>
+      )}
+    </div>
+  );
+}
+
+function CompletionActions({ session, abVariant = "pay", onTransfer, onNew }: { session: LearningSession; abVariant?: PayAbVariant; onTransfer: () => void; onNew: () => void }) {
   const t = useUiText();
   const title = session.originalPassed ? "你已经独立解决了这道原题" : "你已经独立解决了一道同知识点题";
   const evidence = session.originalPassed ? "原题独立作答已经通过。" : "换了题目后仍能使用同一关键方法。";
-  return <section className="completion-panel completion-panel--mastered rounded-[24px] bg-stone-950 p-5 text-white"><p className="text-[10px] font-semibold tracking-[.14em] text-emerald-400">{t("已验证掌握")}</p><h2 className="mt-2 text-xl font-bold tracking-[-.03em]">{t(title)}</h2><p className="mt-2 text-xs leading-5 text-stone-400">{t(evidence)}{session.flow.pathNodeIds.length ? ` ${t("这次还补过 {count} 个基础节点。", { count: session.flow.pathNodeIds.length })}` : ""} {t("还可以继续追问，不会丢失本题上下文。")}</p><div className="mt-4 grid grid-cols-2 gap-2"><button type="button" onClick={onTransfer} className="min-h-11 rounded-xl bg-white text-xs font-semibold text-stone-950">{t("再练一道同类题")}</button><button type="button" onClick={onNew} className="min-h-11 rounded-xl border border-white/15 text-xs font-semibold">{t("开始新题")}</button></div><p className="mt-3 text-center text-[9px] text-stone-500">{t("同类题由 AI 生成，不冒充真题或高频题")}</p></section>;
+  return <section className="completion-panel completion-panel--mastered rounded-[24px] bg-stone-950 p-5 text-white"><p className="text-[10px] font-semibold tracking-[.14em] text-emerald-400">{t("已验证掌握")}</p><h2 className="mt-2 text-xl font-bold tracking-[-.03em]">{t(title)}</h2><p className="mt-2 text-xs leading-5 text-stone-400">{t(evidence)}{session.flow.pathNodeIds.length ? ` ${t("这次还补过 {count} 个基础节点。", { count: session.flow.pathNodeIds.length })}` : ""} {t("还可以继续追问，不会丢失本题上下文。")}</p><div className="mt-4 grid grid-cols-2 gap-2"><button type="button" onClick={onTransfer} className="min-h-11 rounded-xl bg-white text-xs font-semibold text-stone-950">{t("再练一道同类题")}</button><button type="button" onClick={onNew} className="min-h-11 rounded-xl border border-white/15 text-xs font-semibold">{t("开始新题")}</button></div><SaveLessonToNotebookAction key={session.requestId} session={session} abVariant={abVariant} dark/><p className="mt-3 text-center text-[9px] text-stone-500">{t("同类题由 AI 生成，不冒充真题或高频题")}</p></section>;
 }
 
-function ReviewCompletionActions({ onRetryOriginal, onTransfer, onNew }: { onRetryOriginal: () => void; onTransfer: () => void; onNew: () => void }) {
+function ReviewCompletionActions({ session, abVariant = "pay", onRetryOriginal, onTransfer, onNew }: { session?: LearningSession | null; abVariant?: PayAbVariant; onRetryOriginal: () => void; onTransfer: () => void; onNew: () => void }) {
   const t = useUiText();
-  return <section className="completion-panel rounded-[24px] border border-stone-200 bg-white p-5 shadow-[0_14px_36px_rgba(41,37,36,.08)]"><p className="text-[10px] font-semibold tracking-[.14em] text-amber-700">{t("已学习 · 尚未验证掌握")}</p><h2 className="mt-2 text-xl font-bold tracking-[-.03em] text-stone-950">{t("关键步骤已经理解")}</h2><p className="mt-2 text-xs leading-5 text-stone-500">{t("你看过完整讲解，也说清了关键关系；但还没有独立做对一道题，因此暂不标记为“已掌握”。")}</p><div className="mt-4 grid gap-2"><button type="button" onClick={onRetryOriginal} className="min-h-11 rounded-xl bg-stone-950 px-3 text-xs font-semibold text-white">{t("遮住讲解，重做原题")}</button><button type="button" onClick={onTransfer} className="min-h-11 rounded-xl border border-stone-200 px-3 text-xs font-semibold text-stone-700">{t("换一道同知识点题")}</button><button type="button" onClick={onNew} className="min-h-11 rounded-xl px-3 text-xs font-semibold text-stone-400">{t("开始新题")}</button></div></section>;
+  return <section className="completion-panel rounded-[24px] border border-stone-200 bg-white p-5 shadow-[0_14px_36px_rgba(41,37,36,.08)]"><p className="text-[10px] font-semibold tracking-[.14em] text-amber-700">{t("已学习 · 尚未验证掌握")}</p><h2 className="mt-2 text-xl font-bold tracking-[-.03em] text-stone-950">{t("关键步骤已经理解")}</h2><p className="mt-2 text-xs leading-5 text-stone-500">{t("你看过完整讲解，也说清了关键关系；但还没有独立做对一道题，因此暂不标记为“已掌握”。")}</p><div className="mt-4 grid gap-2"><button type="button" onClick={onRetryOriginal} className="min-h-11 rounded-xl bg-stone-950 px-3 text-xs font-semibold text-white">{t("遮住讲解，重做原题")}</button><button type="button" onClick={onTransfer} className="min-h-11 rounded-xl border border-stone-200 px-3 text-xs font-semibold text-stone-700">{t("换一道同知识点题")}</button><button type="button" onClick={onNew} className="min-h-11 rounded-xl px-3 text-xs font-semibold text-stone-400">{t("开始新题")}</button></div>{session && <SaveLessonToNotebookAction key={session.requestId} session={session} abVariant={abVariant}/>}</section>;
 }
 
 function composerPlaceholder(session: LearningSession | null, ready: boolean) {
