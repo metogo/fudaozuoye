@@ -36,6 +36,7 @@ export function UiLanguageProvider({ children }: { children: React.ReactNode }) 
 }
 
 export function useUiText(): UiText { return useContext(UiLanguage).t; }
+export function useUiLocale(): UiLocale { return useContext(UiLanguage).locale; }
 
 export function UiLanguageSwitch() {
   const { locale, change } = useContext(UiLanguage);

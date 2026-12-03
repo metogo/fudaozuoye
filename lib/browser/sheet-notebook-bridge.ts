@@ -1,10 +1,15 @@
 import type { SheetCheckItem, SheetCheckResult, SheetCheckStatus } from "@/lib/learning/sheet-check";
+import type { PracticeSheetSourceItem } from "@/lib/learning/practice-sheet";
+import type { Subject } from "@/lib/learning/types";
+import { learningApiUrl } from "@/lib/learning/api-url";
 
 export interface SheetCheckSessionState {
   file: File;
   previewUrl: string;
   result: SheetCheckResult;
   modelId: string;
+  /** Public COS download URL of the uploaded worksheet photo (if archived). */
+  sheetImageUrl?: string | null;
   /** Item IDs the parent/child has already opened for tutoring in this session. */
   tutoredItemIds: string[];
   /** Item IDs the parent manually marked as actually correct (override AI). */
@@ -124,97 +129,286 @@ function idbRead<T>(request: IDBRequest<T>): Promise<T> {
  */
 export async function saveSheetItemsToNotebook(
   items: readonly SheetCheckItem[],
-  meta: { subject: string; modelId?: string },
-): Promise<{ savedIds: string[]; addedCount: number; alreadySavedCount: number }> {
+  meta: { subject: string; modelId?: string; sheetImageUrl?: string | null },
+): Promise<{ savedIds: string[]; addedCount: number; alreadySavedCount: number; syncedToCloud?: boolean }> {
   if (items.length === 0) return { savedIds: [], addedCount: 0, alreadySavedCount: 0 };
-  const db = await openNotebookDb();
+  const now = Date.now();
+  const defaultSubject = SUBJECT_TO_NOTEBOOK[meta.subject] ?? "综合";
+  const modelId = meta.modelId?.trim() || "doubao-sheet-check";
+  const cosImageUrl = typeof meta.sheetImageUrl === "string" && /^https?:\/\//i.test(meta.sheetImageUrl.trim())
+    ? meta.sheetImageUrl.trim()
+    : "";
+
+  const normalizedPayloads = items.map((item, idx) => {
+    const recordId = stableNotebookId(item);
+    const subjectLabel = item.subject ? (SUBJECT_TO_NOTEBOOK[item.subject] ?? defaultSubject) : defaultSubject;
+    const hint = item.errorTag
+      ? `易错点：${item.errorTag}`
+      : "先对照题目条件，检查每一步的演算与单位。";
+    const steps = [
+      item.reason || "先重新审清题干与已知条件。",
+      item.expectedAnswer ? `参考核对结果：${item.expectedAnswer}` : "结合原卷遮住答案独立再算一遍。",
+    ];
+    const check = item.expectedAnswer || "独立重算一遍并核对符号、进位与单位。";
+    const date = now + idx;
+    return {
+      sourceItemId: item.id,
+      record: {
+        id: recordId,
+        date,
+        q: item.questionText,
+        child: item.studentAnswer || "未作答",
+        teacher: [item.errorTag ? `【${item.errorTag}】` : "", item.reason].filter(Boolean).join(" "),
+        subject: subjectLabel,
+        source: "整页批改",
+        img: cosImageUrl,
+        attempts: [],
+        lesson: {
+          hint,
+          steps,
+          check,
+          provider: "doubao",
+          modelId,
+        },
+      },
+    };
+  });
+
+  // 1. Persist directly to cloud database (+ COS public URL) when authenticated.
+  let syncedToCloud = false;
+  if (typeof fetch === "function") {
+    try {
+      const res = await fetch(learningApiUrl("/notebook/items"), {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        signal: AbortSignal.timeout(12_000),
+        body: JSON.stringify({
+          items: normalizedPayloads.map((p) => p.record),
+          mode: "upsert",
+        }),
+      });
+      if (res.ok) syncedToCloud = true;
+    } catch {
+      // Fault-isolated: continue writing to local mirror if offline/guest.
+    }
+  }
+
+  // 2. Mirror into local IndexedDB (or primary store when guest/offline).
   let addedCount = 0;
   let alreadySavedCount = 0;
   const savedIds: string[] = [];
 
-  try {
-    const tx = db.transaction(["questions", "list"], "readwrite");
-    const committed = new Promise<void>((resolve, reject) => {
-      tx.oncomplete = () => resolve();
-      tx.onabort = () => reject(tx.error ?? new Error("错题本写入中断，请重试。"));
-    });
-    const questionsStore = tx.objectStore("questions");
-    const listStore = tx.objectStore("list");
-    const now = Date.now();
-    const defaultSubject = SUBJECT_TO_NOTEBOOK[meta.subject] ?? "综合";
-    const modelId = meta.modelId?.trim() || "doubao-sheet-check";
+  if (typeof indexedDB !== "undefined") {
+    const db = await openNotebookDb();
+    try {
+      const tx = db.transaction(["questions", "list"], "readwrite");
+      const committed = new Promise<void>((resolve, reject) => {
+        tx.oncomplete = () => resolve();
+        tx.onabort = () => reject(tx.error ?? new Error("错题本写入中断，请重试。"));
+      });
+      const questionsStore = tx.objectStore("questions");
+      const listStore = tx.objectStore("list");
 
-    for (let idx = 0; idx < items.length; idx += 1) {
-      const item = items[idx];
-      const recordId = stableNotebookId(item);
-      const existing = await idbRead(questionsStore.getKey(recordId));
-      savedIds.push(item.id);
-      if (existing !== undefined) {
-        alreadySavedCount += 1;
-        continue;
+      for (const entry of normalizedPayloads) {
+        const { sourceItemId, record } = entry;
+        const existing = await idbRead(questionsStore.getKey(record.id));
+        savedIds.push(sourceItemId);
+        if (existing !== undefined) {
+          alreadySavedCount += 1;
+          continue;
+        }
+        await Promise.all([
+          idbRead(questionsStore.add(record)),
+          idbRead(
+            listStore.add({
+              id: record.id,
+              date: record.date,
+              q: Array.from(record.q).slice(0, 180).join(""),
+              source: record.source,
+              subject: record.subject,
+              isCorrected: false,
+              mistakeCount: 1,
+              ...(record.img ? { img: record.img } : {}),
+            }),
+          ),
+        ]);
+        addedCount += 1;
       }
-      const subjectLabel = item.subject ? (SUBJECT_TO_NOTEBOOK[item.subject] ?? defaultSubject) : defaultSubject;
-      const hint = item.errorTag
-        ? `易错点：${item.errorTag}`
-        : "先对照题目条件，检查每一步的演算与单位。";
-      const steps = [
-        item.reason || "先重新审清题干与已知条件。",
-        item.expectedAnswer ? `参考核对结果：${item.expectedAnswer}` : "结合原卷遮住答案独立再算一遍。",
-      ];
-      const check = item.expectedAnswer || "独立重算一遍并核对符号、进位与单位。";
-      const date = now + idx;
 
-      await Promise.all([
-        idbRead(
-          questionsStore.add({
-            id: recordId,
-            date,
-            q: item.questionText,
-            child: item.studentAnswer || "未作答",
-            teacher: [item.errorTag ? `【${item.errorTag}】` : "", item.reason].filter(Boolean).join(" "),
-            subject: subjectLabel,
-            source: "整页批改",
-            img: "",
-            attempts: [],
-            lesson: {
-              hint,
-              steps,
-              check,
-              provider: "doubao",
-              modelId,
-            },
-          }),
-        ),
-        idbRead(
-          listStore.add({
-            id: recordId,
-            date,
-            q: Array.from(item.questionText).slice(0, 180).join(""),
-            source: "整页批改",
-            subject: subjectLabel,
-            isCorrected: false,
-            mistakeCount: 1,
-          }),
-        ),
-      ]);
-      addedCount += 1;
+      await committed;
+    } finally {
+      db.close();
     }
+  } else if (syncedToCloud) {
+    for (const entry of normalizedPayloads) savedIds.push(entry.sourceItemId);
+    addedCount = normalizedPayloads.length;
+  } else {
+    throw new Error("当前浏览器暂不支持本地错题本存储。");
+  }
 
-    await committed;
-    if (typeof window !== "undefined") {
-      window.dispatchEvent(new Event("bookchange"));
-      if ("BroadcastChannel" in window) {
-        try {
-          const ch = new BroadcastChannel("shiti-book");
-          ch.postMessage("refresh");
-          ch.close();
-        } catch {
-          // Ignore BroadcastChannel errors in restricted WebViews.
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event("bookchange"));
+    if ("BroadcastChannel" in window) {
+      try {
+        const ch = new BroadcastChannel("shiti-book");
+        ch.postMessage("refresh");
+        ch.close();
+      } catch {
+        // Ignore BroadcastChannel errors in restricted WebViews.
+      }
+    }
+  }
+  return { savedIds, addedCount, alreadySavedCount, syncedToCloud };
+}
+
+const NOTEBOOK_TO_SUBJECT: Record<string, Subject | "mixed"> = {
+  数学: "math",
+  物理: "physics",
+  化学: "chemistry",
+  生物: "biology",
+  语文: "chinese",
+  英语: "english",
+  历史: "history",
+  地理: "geography",
+  政治: "politics",
+  道法: "politics",
+  综合: "mixed",
+};
+
+/**
+ * Reads up to 8 mistake items from /cuotiben/'s local IndexedDB (`shiti-family-live`)
+ * for generating a printable variant practice sheet. Strictly read-only, bounded timeout,
+ * and fault-isolated.
+ */
+export async function readNotebookPracticeItems(
+  maxItems = 8,
+  timeoutMs = 2500,
+  pickedIds?: readonly string[],
+): Promise<PracticeSheetSourceItem[]> {
+  // 1. Try cloud notebook items first when signed in so practice sheets work across devices.
+  if (typeof fetch === "function") {
+    try {
+      const params = new URLSearchParams({ full: "1" });
+      if (pickedIds && pickedIds.length > 0) params.set("ids", pickedIds.join(","));
+      const res = await fetch(`${learningApiUrl("/notebook/items")}?${params.toString()}`, {
+        method: "GET",
+        credentials: "include",
+        cache: "no-store",
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      if (res.ok) {
+        const data = (await res.json().catch(() => null)) as {
+          ok?: boolean;
+          items?: Array<{
+            id: string;
+            date?: number;
+            q?: string;
+            child?: string;
+            teacher?: string;
+            subject?: string;
+            attempts?: Array<{ correct?: boolean }>;
+          }>;
+        } | null;
+        if (data?.ok && Array.isArray(data.items) && data.items.length > 0) {
+          const itemMap = new Map(data.items.map((row) => [row.id, row]));
+          const ordered =
+            pickedIds && pickedIds.length > 0
+              ? pickedIds
+                  .map((id) => itemMap.get(id))
+                  .filter((row): row is NonNullable<typeof row> => Boolean(row))
+              : [...data.items].sort((a, b) => {
+                  const aDone = a.attempts?.at(-1)?.correct === true ? 1 : 0;
+                  const bDone = b.attempts?.at(-1)?.correct === true ? 1 : 0;
+                  if (aDone !== bDone) return aDone - bDone;
+                  return (b.date ?? 0) - (a.date ?? 0);
+                });
+          const out: PracticeSheetSourceItem[] = [];
+          for (const row of ordered) {
+            if (out.length >= maxItems) break;
+            const stem = (row.q || "").trim();
+            if (stem.length < 2) continue;
+            const teacher = (row.teacher || "").trim();
+            const tagMatch = /【([^】]{2,14})】/.exec(teacher);
+            const subLabel = row.subject || "";
+            out.push({
+              id: row.id,
+              questionText: stem,
+              studentAnswer: (row.child || "").trim() || undefined,
+              errorTag: tagMatch?.[1] || undefined,
+              reason: teacher || undefined,
+              subject: NOTEBOOK_TO_SUBJECT[subLabel] ?? "math",
+            });
+          }
+          if (out.length > 0) return out;
         }
       }
+    } catch {
+      // Fall back cleanly to local IndexedDB.
     }
-    return { savedIds, addedCount, alreadySavedCount };
+  }
+
+  if (typeof indexedDB === "undefined") return [];
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const work = (async () => {
+      const db = await openNotebookDb();
+      try {
+        if (!db.objectStoreNames.contains("list")) return [];
+        const tx = db.transaction(["list", "questions"], "readonly");
+        const listRows = await idbRead<
+          Array<{ id: string; date?: number; q?: string; subject?: string; isCorrected?: boolean }>
+        >(tx.objectStore("list").getAll());
+        const detailRows = db.objectStoreNames.contains("questions")
+          ? await idbRead<
+              Array<{ id: string; q?: string; child?: string; teacher?: string; subject?: string }>
+            >(tx.objectStore("questions").getAll())
+          : [];
+        const listMap = new Map(listRows.map((row) => [row.id, row]));
+        const detailMap = new Map(detailRows.map((row) => [row.id, row]));
+
+        const orderedRows =
+          pickedIds && pickedIds.length > 0
+            ? pickedIds
+                .map((id) => listMap.get(id))
+                .filter((row): row is NonNullable<typeof row> => Boolean(row))
+            : [...listRows].sort((a, b) => {
+                const aDone = a.isCorrected ? 1 : 0;
+                const bDone = b.isCorrected ? 1 : 0;
+                if (aDone !== bDone) return aDone - bDone;
+                return (b.date ?? 0) - (a.date ?? 0);
+              });
+
+        const result: PracticeSheetSourceItem[] = [];
+        for (const row of orderedRows) {
+          if (result.length >= maxItems) break;
+          const detail = detailMap.get(row.id);
+          const stem = (detail?.q || row.q || "").trim();
+          if (stem.length < 2) continue;
+          const teacher = (detail?.teacher || "").trim();
+          const tagMatch = /【([^】]{2,14})】/.exec(teacher);
+          const subLabel = detail?.subject || row.subject || "";
+          result.push({
+            id: row.id,
+            questionText: stem,
+            studentAnswer: (detail?.child || "").trim() || undefined,
+            errorTag: tagMatch?.[1] || undefined,
+            reason: teacher || undefined,
+            subject: NOTEBOOK_TO_SUBJECT[subLabel] ?? "math",
+          });
+        }
+        return result;
+      } finally {
+        db.close();
+      }
+    })();
+    const timeout = new Promise<PracticeSheetSourceItem[]>((resolve) => {
+      timer = setTimeout(() => resolve([]), timeoutMs);
+    });
+    return await Promise.race([work, timeout]);
+  } catch {
+    return [];
   } finally {
-    db.close();
+    if (timer !== undefined) clearTimeout(timer);
   }
 }

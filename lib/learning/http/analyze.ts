@@ -8,7 +8,9 @@ import { assertProblemInformationComplete } from "../problem-completeness";
 import { DEMO_CUSTOM_INPUT_UNSUPPORTED_MESSAGE } from "../providers/mock-adapter";
 import { subjects as supportedSubjects, type GradeBand, type ProblemSnapshot, type ReasoningLevel, type Subject } from "../types";
 import { sse } from "./sse";
-import { authorizeQuestionEntry } from "../question-quota";
+import { authorizeQuestionEntry, questionHash } from "../question-quota";
+import { isPaidEntryTicket, verifyPaidEntryTicket } from "../wechat/quota-bridge";
+import { startPhotoArchive } from "../photo-archive";
 import { ServiceError } from "../errors";
 
 const subjects = new Set<Subject>(supportedSubjects);
@@ -33,7 +35,7 @@ export async function postAnalyze(request: Request): Promise<Response> {
     // `recognize` validates file bytes asynchronously. Await it here so an
     // invalid upload is converted by this route's error boundary to a stable
     // client response instead of escaping as a rejected handler promise.
-    if (stage === "recognize") return await recognize(form, provider, adapter);
+    if (stage === "recognize") return await recognize(request, form, provider, adapter);
     if (stage === "recognize_text") return await recognizeText(form, provider, adapter);
     const raw = form.get("problem");
     if (typeof raw !== "string" || raw.length > 24_000) return new Response("缺少已确认的题目", { status: 400 });
@@ -67,19 +69,54 @@ async function recognizeText(form: FormData, provider: "doubao" | "openai" | "xa
   });
 }
 
-async function recognize(form: FormData, provider: "doubao" | "openai" | "xai", adapter: ReturnType<typeof getProviderAdapter>): Promise<Response> {
+async function recognize(request: Request, form: FormData, provider: "doubao" | "openai" | "xai", adapter: ReturnType<typeof getProviderAdapter>): Promise<Response> {
   const file = form.get("image");
   if (!(file instanceof File)) return new Response("请先选择一道题的照片", { status: 400 });
   await assertImageFile(file);
   if (adapter.mode === "demo") return new Response(DEMO_CUSTOM_INPUT_UNSUPPORTED_MESSAGE, { status: 400 });
-  await authorizeQuestionEntry(form, "recognize", new Uint8Array(await file.arrayBuffer()));
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  await authorizeQuestionEntry(form, "recognize", bytes);
+
+  const rawTicket = form.get("entryTicket");
+  let userId: string | null = null;
+  let entryId: string | null = null;
+  if (isPaidEntryTicket(rawTicket)) {
+    const verified = verifyPaidEntryTicket(rawTicket, "recognize", questionHash(bytes));
+    userId = verified.userId;
+    entryId = verified.entryId;
+  }
+
+  const archive = startPhotoArchive({
+    bytes,
+    mimeType: file.type,
+    uploadType: "single_question",
+    productScope: "tutoring",
+    userId,
+    entryId,
+    request,
+    metadata: { stage: "recognize" },
+  });
+
+  const imageDataUrl = `data:${file.type};base64,${Buffer.from(bytes).toString("base64")}`;
   return sse(async (send) => {
     const startedAt = Date.now();
     send("phase", { key: "recognizing", label: "正在识别题干与你的作答" });
-    const imageDataUrl = `data:${file.type};base64,${Buffer.from(await file.arrayBuffer()).toString("base64")}`;
-    send("recognized", await adapter.recognizeProblem(imageDataUrl));
-    send("perf.phase", { key: "image_recognized", elapsedMs: Date.now() - startedAt });
-    send("complete", { provider, modelId: adapter.modelId, mode: adapter.mode });
+    try {
+      const recognized = await adapter.recognizeProblem(imageDataUrl);
+      send("recognized", recognized);
+      send("perf.phase", { key: "image_recognized", elapsedMs: Date.now() - startedAt });
+      await archive.finalize({
+        subject: recognized.subject,
+        gradeBand: recognized.gradeBand,
+        metadata: {
+          confidence: recognized.confidence,
+          hasVisualContext: Boolean(recognized.visualContext?.related),
+        },
+      });
+      send("complete", { provider, modelId: adapter.modelId, mode: adapter.mode });
+    } finally {
+      void archive.finalize();
+    }
   });
 }
 

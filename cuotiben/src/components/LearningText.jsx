@@ -1,9 +1,10 @@
 import React, { lazy, Suspense } from 'react';
 import { formulaParts } from '../core/formulas.js';
+import { t } from '../core/i18n.js';
 
 const Formula = lazy(() =>
   import('./Formula.jsx').catch(() => ({
-    default: ({ source }) => <span title="公式排版未加载，显示原式">{source}</span>,
+    default: ({ source }) => <span title={t('公式排版未加载，显示原式')}>{source}</span>,
   })),
 );
 
@@ -44,7 +45,7 @@ export default function LearningText({ text, preview = false }) {
   const parts = preview ? previewParts(text) : formulaParts(text);
   return parts.map((part, i) =>
     part.formula ? (
-      <Suspense key={i} fallback={<span className="formula-loading" role="img" aria-label="正在排版公式" />}>
+      <Suspense key={i} fallback={<span className="formula-loading" role="img" aria-label={t('正在排版公式')} />}>
         <Formula source={part.formula} display={part.display} />
       </Suspense>
     ) : (

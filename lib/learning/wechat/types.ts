@@ -9,8 +9,13 @@ export interface WechatUserProfile {
 
 export interface WechatUserEntitlement {
   isMember: boolean;
+  isPaidMember?: boolean;
+  isTrial?: boolean;
   isLifetime: boolean;
   membershipExpiresAt: string | null;
+  trialStartedAt?: string | null;
+  trialExpiresAt?: string | null;
+  trialDaysRemaining?: number;
   freeQuotaTotal: number;
   freeQuotaUsed: number;
   freeQuotaRemaining: number;

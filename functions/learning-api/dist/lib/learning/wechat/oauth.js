@@ -222,13 +222,22 @@ function buildClearSessionCookie(secure) {
 }
 function buildEntitlement(row, nowMs = Date.now()) {
     const expiresMs = row.membership_expires_at ? Date.parse(row.membership_expires_at) : NaN;
-    const isMember = Boolean(row.is_lifetime || (Number.isFinite(expiresMs) && expiresMs > nowMs));
+    const isPaidMember = Boolean(row.is_lifetime || (Number.isFinite(expiresMs) && expiresMs > nowMs));
+    const trialExpiresMs = row.trial_expires_at ? Date.parse(row.trial_expires_at) : NaN;
+    const isTrial = !isPaidMember && Number.isFinite(trialExpiresMs) && trialExpiresMs > nowMs;
+    const trialDaysRemaining = isTrial ? Math.max(1, Math.ceil((trialExpiresMs - nowMs) / 86_400_000)) : 0;
+    const isMember = isPaidMember || isTrial;
     const freeTotal = Math.max(0, Number(row.free_quota_total) || 0);
     const freeUsed = Math.max(0, Number(row.free_quota_used) || 0);
     return {
         isMember,
+        isPaidMember,
+        isTrial,
         isLifetime: Boolean(row.is_lifetime),
         membershipExpiresAt: row.membership_expires_at,
+        trialStartedAt: row.trial_started_at ?? null,
+        trialExpiresAt: row.trial_expires_at ?? null,
+        trialDaysRemaining,
         freeQuotaTotal: freeTotal,
         freeQuotaUsed: freeUsed,
         freeQuotaRemaining: Math.max(0, freeTotal - freeUsed),
@@ -291,13 +300,26 @@ async function resolveWechatSession(request) {
         return null;
     if (Date.parse(session.expires_at) <= Date.now())
         return null;
-    const entRows = await (0, supabase_1.supabaseSelect)("user_entitlements", `select=user_id,free_quota_total,free_quota_used,pack_quota_remaining,membership_expires_at,is_lifetime,current_plan_code,early_bird_seat_no&user_id=eq.${encodeURIComponent(session.user_id)}&limit=1`, request.signal);
+    let entRows;
+    try {
+        entRows = await (0, supabase_1.supabaseSelect)("user_entitlements", `select=user_id,free_quota_total,free_quota_used,pack_quota_remaining,membership_expires_at,trial_started_at,trial_expires_at,is_lifetime,current_plan_code,early_bird_seat_no&user_id=eq.${encodeURIComponent(session.user_id)}&limit=1`, request.signal);
+    }
+    catch (error) {
+        if (error instanceof supabase_1.SupabaseClientError && error.pgCode === "42703") {
+            entRows = await (0, supabase_1.supabaseSelect)("user_entitlements", `select=user_id,free_quota_total,free_quota_used,pack_quota_remaining,membership_expires_at,is_lifetime,current_plan_code,early_bird_seat_no&user_id=eq.${encodeURIComponent(session.user_id)}&limit=1`, request.signal);
+        }
+        else {
+            throw error;
+        }
+    }
     const ent = entRows[0] ?? {
         user_id: session.user_id,
         free_quota_total: 5,
         free_quota_used: 0,
         pack_quota_remaining: 0,
         membership_expires_at: null,
+        trial_started_at: null,
+        trial_expires_at: null,
         is_lifetime: false,
         current_plan_code: null,
         early_bird_seat_no: null,

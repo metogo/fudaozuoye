@@ -16,6 +16,16 @@ import { postKnowledgeMap } from "../../../lib/learning/http/knowledge-map";
 import { postNodePractice } from "../../../lib/learning/http/node-practice";
 import { postKnowledgeConnection } from "../../../lib/learning/http/knowledge-connection";
 import { postSheetCheck } from "../../../lib/learning/http/sheet-check";
+import { postPracticeSheet } from "../../../lib/learning/http/practice-sheet";
+import { postFeedback } from "../../../lib/learning/http/feedback";
+import {
+  getNotebookItemDetail,
+  getNotebookItems,
+  postNotebookAttempt,
+  postNotebookDelete,
+  postNotebookItems,
+  postNotebookSubject,
+} from "../../../lib/learning/http/notebook-store";
 import { postVerify } from "../../../lib/learning/http/verify";
 import { getQuestionStatistics, postQuestionEntry } from "../../../lib/learning/http/question-statistics";
 import { getAuthMe, getWechatAuthCallback, getWechatAuthStart, postAuthLogout } from "../../../lib/learning/http/wechat-auth";
@@ -57,6 +67,14 @@ const routes: Record<string, (request: Request) => Promise<Response> | Response>
   "POST /learning/node-practice": postNodePractice,
   "POST /learning/knowledge-connection": postKnowledgeConnection,
   "POST /learning/sheet-check": postSheetCheck,
+  "POST /learning/practice-sheet": postPracticeSheet,
+  "POST /feedback": postFeedback,
+  "GET /notebook/items": getNotebookItems,
+  "GET /notebook/items/detail": getNotebookItemDetail,
+  "POST /notebook/items": postNotebookItems,
+  "POST /notebook/items/attempt": postNotebookAttempt,
+  "POST /notebook/items/subject": postNotebookSubject,
+  "POST /notebook/items/delete": postNotebookDelete,
 };
 
 export const main = createServer((request, response) => {

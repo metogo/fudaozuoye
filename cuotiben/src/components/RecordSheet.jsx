@@ -1,8 +1,10 @@
 import React, { useEffect, useRef } from 'react';
 import { Icon } from './UI.jsx';
+import { useUiText } from '../core/i18n.js';
 import './record-sheet.css';
 
 export default function RecordSheet({ close, photo, text }) {
+  const t = useUiText();
   const dialog = useRef(null);
   useEffect(() => {
     const node = dialog.current;
@@ -15,14 +17,14 @@ export default function RecordSheet({ close, photo, text }) {
       onCancel={e => { e.preventDefault(); close(); }}>
       <div className="record-surface">
         <header className="record-heading">
-          <h2 id="record-heading">录题</h2>
-          <button className="record-close" aria-label="取消" onClick={close}><Icon name="close" /></button>
+          <h2 id="record-heading">{t('录题')}</h2>
+          <button className="record-close" aria-label={t('取消')} onClick={close}><Icon name="close" /></button>
         </header>
         <div className="record-methods">
-          <button className="record-camera" aria-label="拍照圈题" aria-describedby="record-camera-tip" onClick={() => photo(true)}>
+          <button className="record-camera" aria-label={t('拍照圈题')} aria-describedby="record-camera-tip" onClick={() => photo(true)}>
             <span className="record-camera-copy">
-              <strong>拍照圈题</strong>
-              <small id="record-camera-tip">拍一张，可连续圈多道题</small>
+              <strong>{t('拍照圈题')}</strong>
+              <small id="record-camera-tip">{t('拍一张，可连续圈多道题')}</small>
             </span>
             <span className="record-camera-art" aria-hidden="true">
               <span className="record-worksheet"><i /></span>
@@ -32,11 +34,11 @@ export default function RecordSheet({ close, photo, text }) {
           </button>
           <button className="record-source record-album" onClick={() => photo(false)}>
             <span className="record-source-icon" aria-hidden="true"><Icon name="album" /></span>
-            从相册选
+            {t('从相册选')}
           </button>
           <button className="record-source record-paste" onClick={text}>
             <span className="record-source-icon" aria-hidden="true"><Icon name="text" /></span>
-            粘贴题目
+            {t('粘贴题目')}
           </button>
         </div>
       </div>

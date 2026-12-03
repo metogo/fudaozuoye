@@ -21,6 +21,7 @@ import type {
   WechatUserEntitlement,
   WechatUserProfile,
 } from "@/lib/learning/wechat/types";
+import { useUiLocale, useUiText } from "./ui-language";
 
 export type PaySheetInitialTab = "plans" | "account" | "success";
 
@@ -44,6 +45,7 @@ interface WechatPaySheetProps {
   onTrackFunnel: (eventName: string, skuCode?: string, payload?: Record<string, unknown>) => void;
   onAutoCheckoutHandled?: () => void;
   onPaymentSuccess?: () => void;
+  onOpenFeedback?: () => void;
   sheetBetaEnabled?: boolean;
 }
 
@@ -87,6 +89,15 @@ const FALLBACK_CATALOG: CatalogProduct[] = [
 ];
 
 export function WechatPaySheet(props: WechatPaySheetProps) {
+  const t = useUiText();
+  const locale = useUiLocale();
+  const formatDate = (iso: string | null | undefined) => {
+    if (!iso) return "";
+    if (locale === "zh") return formatDateZh(iso);
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return "";
+    return d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+  };
   const {
     open,
     initialTab = "plans",
@@ -107,6 +118,7 @@ export function WechatPaySheet(props: WechatPaySheetProps) {
     onTrackFunnel,
     onAutoCheckoutHandled,
     onPaymentSuccess,
+    onOpenFeedback,
     sheetBetaEnabled = false,
   } = props;
 
@@ -429,7 +441,7 @@ export function WechatPaySheet(props: WechatPaySheetProps) {
           </div>
           {seatNo && (
             <span className="shrink-0 rounded-full bg-amber-100 px-2.5 py-0.5 text-[10px] font-bold text-amber-800">
-              首批第 #{seatNo} 号
+              {t("首批第 #{seat} 号", { seat: seatNo })}
             </span>
           )}
         </div>
@@ -437,22 +449,27 @@ export function WechatPaySheet(props: WechatPaySheetProps) {
           {community.qrUrl && !qrImageBroken && (
             <img
               src={community.qrUrl}
-              alt="主理人微信二维码"
+              alt={t("主理人微信二维码")}
+              style={{ WebkitTouchCallout: "default" }}
               onError={() => setQrImageBroken(true)}
               className="h-24 w-24 shrink-0 rounded-xl border border-emerald-200 bg-white object-contain p-1"
             />
           )}
           <div className="min-w-0 flex-1">
+            <p className="text-[11px] font-bold text-emerald-900">{t("长按左侧二维码直接识别添加")}</p>
+            <p className="mt-0.5 text-[10.5px] text-emerald-700">{t("加微信请备注“小逗号”")}</p>
             {community.wechatId && (
               <>
-                <p className="text-[11px] text-emerald-800">主理人微信号</p>
-                <p className="mt-0.5 truncate font-mono text-sm font-bold text-stone-950">{community.wechatId}</p>
+                <p className="mt-1.5 flex items-baseline gap-1 truncate text-xs text-stone-600">
+                  <span className="shrink-0 text-[10.5px] text-emerald-800">{t("微信号")}</span>
+                  <span className="truncate font-mono font-bold text-stone-950">{community.wechatId}</span>
+                </p>
                 <button
                   type="button"
                   onClick={copyWechatId}
-                  className="pay-coupon-apply-btn mt-2 !h-8 !bg-emerald-700 !px-3 !text-[12px] hover:!bg-emerald-800"
+                  className="pay-coupon-apply-btn mt-1.5 !h-8 !bg-emerald-700 !px-3 !text-[12px] hover:!bg-emerald-800"
                 >
-                  {copiedWechat ? "已复制微信号" : "一键复制微信号"}
+                  {copiedWechat ? t("已复制微信号") : t("一键复制微信号")}
                 </button>
               </>
             )}
@@ -476,17 +493,17 @@ export function WechatPaySheet(props: WechatPaySheetProps) {
         <div className="flex items-start justify-between gap-3">
           <div>
             <h2 id="wechat-pay-sheet-title" className="text-lg font-bold tracking-tight text-stone-950">
-              {tab === "success" ? "开通成功，欢迎加入小逗号" : tab === "account" ? "我的学习权益" : "解锁小逗号无限辅导"}
+              {tab === "success" ? t("开通成功，欢迎加入小逗号") : tab === "account" ? t("我的学习权益") : t("解锁小逗号无限辅导")}
             </h2>
             {triggerReason && tab === "plans" && (
-              <p className="mt-1 text-xs leading-5 text-amber-800">{triggerReason}</p>
+              <p className="mt-1 text-xs leading-5 text-amber-800">{t(triggerReason)}</p>
             )}
           </div>
           <button
             type="button"
             disabled={paying}
             onClick={onClose}
-            aria-label="关闭弹窗"
+            aria-label={t("关闭弹窗")}
             className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-stone-400 transition hover:bg-stone-200/70 hover:text-stone-800 disabled:opacity-40"
           >
             ×
@@ -500,14 +517,14 @@ export function WechatPaySheet(props: WechatPaySheetProps) {
               onClick={() => setTab("plans")}
               className={`min-h-9 flex-1 rounded-xl text-xs font-semibold transition ${tab === "plans" ? "bg-white text-stone-950 shadow-sm" : "text-stone-500"}`}
             >
-              会员方案
+              {t("会员方案")}
             </button>
             <button
               type="button"
               onClick={() => setTab("account")}
               className={`min-h-9 flex-1 rounded-xl text-xs font-semibold transition ${tab === "account" ? "bg-white text-stone-950 shadow-sm" : "text-stone-500"}`}
             >
-              我的权益与订单
+              {t("我的权益与订单")}
             </button>
           </div>
         )}
@@ -515,10 +532,15 @@ export function WechatPaySheet(props: WechatPaySheetProps) {
         {tab === "success" && (
           <div className="mt-4">
             <div className="rounded-2xl border border-emerald-200 bg-white p-4">
-              <p className="text-sm font-bold text-emerald-800">✓ {paidSummary?.productName || "会员"}已即时生效</p>
+              <p className="text-sm font-bold text-emerald-800">
+                ✓ {t("{name}已即时生效", { name: paidSummary?.productName || t("会员") })}
+              </p>
               <p className="mt-1.5 text-xs leading-5 text-stone-600">
-                辅导作业 H5 与小逗号错题本现已全部解锁无限使用
-                {paidSummary?.membershipExpiresAt ? `，有效期至 ${formatDateZh(paidSummary.membershipExpiresAt)}` : ""}。
+                {paidSummary?.membershipExpiresAt
+                  ? t("辅导作业 H5 与小逗号错题本现已全部解锁无限使用，有效期至 {date}。", {
+                      date: formatDate(paidSummary.membershipExpiresAt),
+                    })
+                  : t("辅导作业 H5 与小逗号错题本现已全部解锁无限使用。")}
               </p>
             </div>
             {renderCommunityCard(paidSummary?.earlyBirdSeatNo ?? entitlement?.earlyBirdSeatNo)}
@@ -527,7 +549,7 @@ export function WechatPaySheet(props: WechatPaySheetProps) {
               onClick={onClose}
               className="mt-5 min-h-12 w-full rounded-2xl bg-stone-950 text-sm font-semibold text-white transition hover:bg-stone-800 active:scale-[.99]"
             >
-              继续去解题
+              {t("继续去解题")}
             </button>
           </div>
         )}
@@ -536,9 +558,9 @@ export function WechatPaySheet(props: WechatPaySheetProps) {
           <div className="mt-4">
             {sheetBetaEnabled && (
               <div className="mb-3 rounded-2xl border border-emerald-200/80 bg-gradient-to-r from-[#eff8f3] to-[#f9f6ec] px-3.5 py-2.5 text-emerald-950">
-                <p className="text-xs font-bold">✦ 会员畅享：整页作业无限批改 · 错题连讲 · 一键入错题本</p>
+                <p className="text-xs font-bold">{t("✦ 会员畅享：整页作业无限批改 · 错题连讲 · 一键入错题本")}</p>
                 <p className="mt-0.5 text-[11px] leading-4 text-emerald-900/75">
-                  拍整页卷子秒标红笔对错，孩子错哪题点哪题一步步讲透，每晚省下 20 分钟检查作业。
+                  {t("拍整页卷子秒标红笔对错，孩子错哪题点哪题一步步讲透，每晚省下 20 分钟检查作业。")}
                 </p>
               </div>
             )}
@@ -575,12 +597,12 @@ export function WechatPaySheet(props: WechatPaySheetProps) {
                   >
                     <div>
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-sm font-bold text-stone-950">{item.name}</span>
+                        <span className="text-sm font-bold text-stone-950">{t(item.name)}</span>
                         {cardCoupon?.discountLabel ? (
                           <span className="shrink-0 whitespace-nowrap rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
                             {cardCoupon.discountLabel.startsWith("一口价") || cardCoupon.discountLabel.startsWith("内测")
                               ? cardCoupon.discountLabel
-                              : `券后 ${cardCoupon.discountLabel}`}
+                              : t("券后 {label}", { label: cardCoupon.discountLabel })}
                           </span>
                         ) : (
                           item.badgeText && (
@@ -589,7 +611,7 @@ export function WechatPaySheet(props: WechatPaySheetProps) {
                                 item.isEarlyBird ? "bg-amber-100 text-amber-800" : "bg-stone-100 text-stone-600"
                               }`}
                             >
-                              {item.badgeText}
+                              {t(item.badgeText)}
                             </span>
                           )
                         )}
@@ -603,18 +625,21 @@ export function WechatPaySheet(props: WechatPaySheetProps) {
                         >
                           {formatYuan(displayPriceFen)}
                         </span>
-                        <span className="text-xs text-stone-500">/{item.durationDays}天</span>
+                        <span className="text-xs text-stone-500">{t("/{days}天", { days: item.durationDays })}</span>
                         {strikePriceFen && strikePriceFen > displayPriceFen && (
                           <span className="ml-1 text-xs text-stone-400 line-through">
                             ¥{formatYuan(strikePriceFen)}
                           </span>
                         )}
                       </div>
-                      <p className="mt-2 text-[11px] leading-5 text-stone-500">{item.description}</p>
+                      <p className="mt-2 text-[11px] leading-5 text-stone-500">{t(item.description)}</p>
                     </div>
                     {item.isEarlyBird && item.stockRemaining !== null && (
                       <p className="mt-2.5 rounded-xl bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-800">
-                        首批仅剩 {item.stockRemaining} / {item.stockLimit} 席，满额自动恢复 ¥99
+                        {t("首批仅剩 {remaining} / {limit} 席，满额自动恢复 ¥99", {
+                          remaining: item.stockRemaining,
+                          limit: item.stockLimit ?? 100,
+                        })}
                       </p>
                     )}
                   </button>
@@ -625,14 +650,14 @@ export function WechatPaySheet(props: WechatPaySheetProps) {
             <div className="mt-3.5 rounded-2xl border border-stone-200/80 bg-white px-3.5 py-3">
               <div className="flex items-center justify-between gap-2">
                 <label htmlFor="wechat-pay-coupon-input" className="text-xs font-semibold text-stone-800">
-                  优惠券
+                  {t("优惠券")}
                 </label>
                 {effectiveCoupon ? (
                   <span className="text-[11px] font-semibold text-emerald-700">
-                    已立减 ¥{formatYuan(effectiveCoupon.discountFen)}
+                    {t("已立减 ¥{amount}", { amount: formatYuan(effectiveCoupon.discountFen) })}
                   </span>
                 ) : (
-                  <span className="text-[11px] text-stone-400">输入优惠码立享折扣</span>
+                  <span className="text-[11px] text-stone-400">{t("输入优惠码立享折扣")}</span>
                 )}
               </div>
 
@@ -641,7 +666,7 @@ export function WechatPaySheet(props: WechatPaySheetProps) {
                   <div className="pay-coupon-applied__info">
                     <div className="pay-coupon-applied__top">
                       <span className="pay-coupon-applied__name">
-                        ✓ {effectiveCoupon.couponName || "专属优惠券"}
+                        ✓ {effectiveCoupon.couponName || t("专属优惠券")}
                       </span>
                       {effectiveCoupon.discountLabel && (
                         <span className="pay-coupon-applied__tag">
@@ -649,7 +674,7 @@ export function WechatPaySheet(props: WechatPaySheetProps) {
                         </span>
                       )}
                     </div>
-                    <p className="pay-coupon-applied__code">优惠码 {effectiveCoupon.couponCode}</p>
+                    <p className="pay-coupon-applied__code">{t("优惠码 {code}", { code: effectiveCoupon.couponCode })}</p>
                   </div>
                   <button
                     type="button"
@@ -657,7 +682,7 @@ export function WechatPaySheet(props: WechatPaySheetProps) {
                     onClick={clearAppliedCoupon}
                     className="pay-coupon-cancel-btn"
                   >
-                    取消
+                    {t("取消")}
                   </button>
                 </div>
               ) : (
@@ -677,7 +702,7 @@ export function WechatPaySheet(props: WechatPaySheetProps) {
                         void previewCouponForSku(couponInput, activeProduct.code);
                       }
                     }}
-                    placeholder="输入优惠码（不区分大小写）"
+                    placeholder={t("输入优惠码（不区分大小写）")}
                     autoCapitalize="characters"
                     autoCorrect="off"
                     spellCheck={false}
@@ -689,7 +714,7 @@ export function WechatPaySheet(props: WechatPaySheetProps) {
                     onClick={() => activeProduct && void previewCouponForSku(couponInput, activeProduct.code)}
                     className="pay-coupon-apply-btn"
                   >
-                    {couponLoading ? "校验中…" : "使用"}
+                    {couponLoading ? t("校验中…") : t("使用")}
                   </button>
                 </div>
               )}
@@ -702,9 +727,9 @@ export function WechatPaySheet(props: WechatPaySheetProps) {
             </div>
 
             <ul className="mt-3.5 space-y-1.5 rounded-2xl border border-stone-200/80 bg-white px-4 py-3 text-xs text-stone-600">
-              <li>✓ <strong className="text-stone-900">辅导作业 H5 无限提问</strong>：拍照 / 相册 / 白板 / 文字全学科不限题数</li>
-              <li>✓ <strong className="text-stone-900">小逗号错题本同步解锁</strong>：录题解析、订正对照与复习全部通用</li>
-              <li>✓ <strong className="text-stone-900">完整讲解与知识图谱</strong>：深度推理、划词追问与 PDF 导出全畅享</li>
+              <li>✓ <strong className="text-stone-900">{t("辅导作业 H5 无限提问")}</strong>{t("：拍照 / 相册 / 白板 / 文字全学科不限题数")}</li>
+              <li>✓ <strong className="text-stone-900">{t("小逗号错题本同步解锁")}</strong>{t("：录题解析、订正对照与复习全部通用")}</li>
+              <li>✓ <strong className="text-stone-900">{t("完整讲解与知识图谱")}</strong>{t("：深度推理、划词追问与 PDF 导出全畅享")}</li>
             </ul>
 
             {errorMsg && (
@@ -716,7 +741,7 @@ export function WechatPaySheet(props: WechatPaySheetProps) {
                     onClick={() => void pollOrderStatus(pollingOrderNo, 3)}
                     className="mt-2 rounded-xl bg-red-700 px-3 py-1.5 text-[11px] font-semibold text-white"
                   >
-                    刷新支付状态
+                    {t("刷新支付状态")}
                   </button>
                 )}
               </div>
@@ -729,12 +754,12 @@ export function WechatPaySheet(props: WechatPaySheetProps) {
               className="mt-4 flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl bg-emerald-700 px-4 text-sm font-bold text-white shadow-lg shadow-emerald-900/15 transition hover:bg-emerald-800 active:scale-[.99] disabled:opacity-50"
             >
               {paying ? (
-                "正在拉起微信支付…"
+                t("正在拉起微信支付…")
               ) : !isWechat ? (
-                "去微信打开并开通"
+                t("去微信打开并开通")
               ) : !authenticated ? (
                 <>
-                  <span>微信快捷登录并开通 ¥{formatYuan(payableFen)}</span>
+                  <span>{t("微信快捷登录并开通 ¥{amount}", { amount: formatYuan(payableFen) })}</span>
                   {effectiveCoupon && activeProduct && effectiveCoupon.discountFen > 0 && (
                     <span className="text-xs font-normal text-emerald-100/80 line-through">
                       ¥{formatYuan(activeProduct.priceFen)}
@@ -743,7 +768,7 @@ export function WechatPaySheet(props: WechatPaySheetProps) {
                 </>
               ) : (
                 <>
-                  <span>微信立即支付 ¥{formatYuan(payableFen)}</span>
+                  <span>{t("微信立即支付 ¥{amount}", { amount: formatYuan(payableFen) })}</span>
                   {effectiveCoupon && activeProduct && effectiveCoupon.discountFen > 0 && (
                     <span className="text-xs font-normal text-emerald-100/80 line-through">
                       ¥{formatYuan(activeProduct.priceFen)}
@@ -753,8 +778,19 @@ export function WechatPaySheet(props: WechatPaySheetProps) {
               )}
             </button>
             <p className="mt-2 text-center text-[11px] text-stone-400">
-              已打开的题目随时可继续追问，开通会员后立即生效且自动续延有效期
+              {t("已打开的题目随时可继续追问，开通会员后立即生效且自动续延有效期")}
             </p>
+            {onOpenFeedback && (
+              <div className="mt-3 text-center">
+                <button
+                  type="button"
+                  onClick={onOpenFeedback}
+                  className="text-xs font-semibold text-emerald-800 underline decoration-emerald-300 underline-offset-4 transition hover:text-emerald-950"
+                >
+                  {t("对会员权益或价格有疑问？反馈领优惠券 →")}
+                </button>
+              </div>
+            )}
           </div>
         )}
 
@@ -762,9 +798,9 @@ export function WechatPaySheet(props: WechatPaySheetProps) {
           <div className="mt-4">
             {!authenticated ? (
               <div className="rounded-2xl border border-stone-200 bg-white p-5 text-center">
-                <p className="text-sm font-semibold text-stone-900">尚未登录微信账号</p>
+                <p className="text-sm font-semibold text-stone-900">{t("尚未登录微信账号")}</p>
                 <p className="mt-1 text-xs leading-5 text-stone-500">
-                  登录后可获赠 5 题免费体验（辅导作业与错题本共享），权益跨页面自动同步。
+                  {t("登录后即享 7 天 VIP 会员免费试用（到期后仍赠 5 题免费体验），权益跨页面自动同步。")}
                 </p>
                 <button
                   type="button"
@@ -774,7 +810,7 @@ export function WechatPaySheet(props: WechatPaySheetProps) {
                   }}
                   className="mt-4 min-h-11 rounded-2xl bg-emerald-700 px-5 text-xs font-semibold text-white transition hover:bg-emerald-800"
                 >
-                  {isWechat ? "微信快捷登录" : "去微信打开并登录"}
+                  {isWechat ? t("微信快捷登录") : t("去微信打开并登录")}
                 </button>
               </div>
             ) : (
@@ -785,29 +821,43 @@ export function WechatPaySheet(props: WechatPaySheetProps) {
                       {user?.avatarUrl && !avatarBroken && (
                         <img
                           src={user.avatarUrl}
-                          alt={user.displayName || "微信头像"}
+                          alt={user.displayName || t("微信头像")}
                           referrerPolicy="no-referrer"
                           onError={() => setAvatarBroken(true)}
                           className="h-10 w-10 shrink-0 rounded-full border border-stone-200 bg-stone-100 object-cover"
                         />
                       )}
                       <div className="min-w-0">
-                        <p className="truncate text-sm font-bold text-stone-950">{user?.displayName || "微信用户"}</p>
+                        <p className="truncate text-sm font-bold text-stone-950">{user?.displayName || t("微信用户")}</p>
                         <p className="mt-1 text-xs text-stone-500">
-                          {entitlement?.isMember
-                            ? entitlement.isLifetime
-                              ? "永久无限会员"
-                              : `无限会员有效至 ${formatDateZh(entitlement.membershipExpiresAt)}`
-                            : `免费体验剩余 ${entitlement?.freeQuotaRemaining ?? 0} / ${entitlement?.freeQuotaTotal ?? 5} 题`}
+                          {entitlement?.isPaidMember ?? (entitlement?.isMember && !entitlement?.isTrial)
+                            ? entitlement?.isLifetime
+                              ? t("永久无限会员")
+                              : t("无限会员有效至 {date}", { date: formatDate(entitlement?.membershipExpiresAt) })
+                            : entitlement?.isTrial
+                              ? t("7 天会员试用有效至 {date}（到期后恢复 {total} 题免费）", {
+                                  date: formatDate(entitlement.trialExpiresAt),
+                                  total: entitlement.freeQuotaTotal ?? 5,
+                                })
+                              : t("免费体验剩余 {remaining} / {total} 题", {
+                                  remaining: entitlement?.freeQuotaRemaining ?? 0,
+                                  total: entitlement?.freeQuotaTotal ?? 5,
+                                })}
                         </p>
                       </div>
                     </div>
                     <span
                       className={`shrink-0 rounded-full px-3 py-1 text-[11px] font-bold ${
-                        entitlement?.isMember ? "bg-emerald-100 text-emerald-800" : "bg-stone-100 text-stone-600"
+                        entitlement?.isMember
+                          ? "bg-amber-100 text-amber-900"
+                          : "bg-stone-100 text-stone-600"
                       }`}
                     >
-                      {entitlement?.isMember ? "无限会员" : "免费体验"}
+                      {entitlement?.isPaidMember ?? (entitlement?.isMember && !entitlement?.isTrial)
+                        ? t("✦ 无限会员")
+                        : entitlement?.isTrial
+                          ? t("✦ 试用剩 {days} 天", { days: Math.max(1, entitlement.trialDaysRemaining ?? 7) })
+                          : t("免费体验")}
                     </span>
                   </div>
                   <div className="mt-3 flex gap-2">
@@ -816,26 +866,31 @@ export function WechatPaySheet(props: WechatPaySheetProps) {
                       onClick={() => setTab("plans")}
                       className="min-h-10 flex-1 rounded-xl bg-stone-950 px-3 text-xs font-semibold text-white"
                     >
-                      {entitlement?.isMember ? "续费 / 升级年卡" : "立即开通无限使用"}
+                      {entitlement?.isPaidMember ?? (entitlement?.isMember && !entitlement?.isTrial)
+                        ? t("续费 / 升级年卡")
+                        : entitlement?.isTrial
+                          ? t("提前开通正式会员")
+                          : t("立即开通无限使用")}
                     </button>
                     <button
                       type="button"
                       onClick={() => void onLogout().then(() => setTab("plans"))}
                       className="min-h-10 rounded-xl border border-stone-200 px-3 text-xs font-medium text-stone-500 hover:bg-stone-50"
                     >
-                      退出
+                      {t("退出")}
                     </button>
                   </div>
                 </div>
 
-                {entitlement?.isMember && renderCommunityCard(entitlement.earlyBirdSeatNo)}
+                {(entitlement?.isPaidMember ?? (entitlement?.isMember && !entitlement?.isTrial)) &&
+                  renderCommunityCard(entitlement?.earlyBirdSeatNo ?? null)}
 
                 <div className="mt-4">
-                  <p className="mb-2 text-xs font-semibold text-stone-500">最近订单</p>
+                  <p className="mb-2 text-xs font-semibold text-stone-500">{t("最近订单")}</p>
                   {!ordersLoaded ? (
-                    <p className="text-xs text-stone-400">正在加载订单…</p>
+                    <p className="text-xs text-stone-400">{t("正在加载订单…")}</p>
                   ) : orders.length === 0 ? (
-                    <p className="rounded-2xl border border-stone-200/80 bg-white px-4 py-3 text-xs text-stone-400">暂无支付订单</p>
+                    <p className="rounded-2xl border border-stone-200/80 bg-white px-4 py-3 text-xs text-stone-400">{t("暂无支付订单")}</p>
                   ) : (
                     <div className="space-y-2">
                       {orders.map((order) => (
@@ -847,7 +902,7 @@ export function WechatPaySheet(props: WechatPaySheetProps) {
                           <div className="text-right">
                             <p className="font-bold text-stone-900">¥{formatYuan(order.amountFen)}</p>
                             <p className={`mt-0.5 text-[10px] font-semibold ${order.status === "paid" ? "text-emerald-700" : "text-stone-400"}`}>
-                              {order.status === "paid" ? "已支付" : order.status === "closed" ? "已关闭" : "待支付"}
+                              {order.status === "paid" ? t("已支付") : order.status === "closed" ? t("已关闭") : t("待支付")}
                             </p>
                           </div>
                         </div>

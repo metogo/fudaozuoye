@@ -1,14 +1,16 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
-import { subjectName } from '../../shared/subjects.js';
+import { subjectNameLocalized, useUiText } from '../core/i18n.js';
 import { Icon } from './UI.jsx';
 
 export default function SubjectFilter({ subjects, value, onChange }) {
+  const t = useUiText();
+  const locale = t.locale;
   const [open, setOpen] = useState(false);
   const root = useRef(null);
   const trigger = useRef(null);
   const menu = useRef(null);
   const id = useId();
-  const label = key => key === 'all' ? '全部学科' : subjectName(key);
+  const label = key => key === 'all' ? t('全部学科') : subjectNameLocalized(key, locale);
 
   useEffect(() => {
     if (!open) return;
@@ -44,11 +46,11 @@ export default function SubjectFilter({ subjects, value, onChange }) {
   return <div className="subject-picker" ref={root} onKeyDown={navigate}
     onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false); }}>
     <button ref={trigger} type="button" className="subject-filter" value={value}
-      aria-label={'按学科筛选，当前' + label(value)} aria-haspopup="menu" aria-expanded={open}
+      aria-label={t('按学科筛选，当前{current}', { current: label(value) })} aria-haspopup="menu" aria-expanded={open}
       aria-controls={id} onClick={() => setOpen(!open)}>
       <Icon name="book" /><span>{label(value)}</span><Icon name="right" />
     </button>
-    <div ref={menu} className="subject-menu" id={id} role="menu" aria-label="按学科筛选" hidden={!open}>
+    <div ref={menu} className="subject-menu" id={id} role="menu" aria-label={t('按学科筛选')} hidden={!open}>
       {['all', ...subjects].map(key => <button key={key} type="button" value={key} role="menuitemradio"
         aria-checked={value === key} tabIndex={-1} onClick={() => { close(); onChange(key); }}>
         <span>{label(key)}</span>{value === key && <Icon name="ok" />}

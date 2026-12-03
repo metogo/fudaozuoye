@@ -1,5 +1,6 @@
 import { assetBase } from '../core/host.js';
 import React, { useEffect, useRef } from 'react';
+import { useUiText } from '../core/i18n.js';
 const iconPaths = {
   home: 'M3.5 10.5 10.6 4.4a2.1 2.1 0 0 1 2.8 0l7.1 6.1 M5.4 9.1v9.1a2 2 0 0 0 2 2h2.2v-5a2.4 2.4 0 0 1 4.8 0v5h2.2a2 2 0 0 0 2-2V9.1',
   book: 'M3 5q5-2 9 1 4-3 9-1v14q-5-2-9 1-4-3-9-1z M12 6v14',
@@ -34,9 +35,15 @@ function Icon({ name }) {
   );
 }
 function MistakeCount({ count }) {
+  const t = useUiText();
+  const locale = t.locale;
   return (
-    <span className="mistake-count" role="img" aria-label={`累计答错 ${count} 次`}>
-      <Icon name="mistake" />{count}次
+    <span
+      className="mistake-count"
+      role="img"
+      aria-label={locale === 'en' ? (count === 1 ? 'Missed 1 time' : `Missed ${count} times`) : `累计答错 ${count} 次`}
+    >
+      <Icon name="mistake" />{locale === 'en' ? `${count}×` : `${count}次`}
     </span>
   );
 }
@@ -70,7 +77,10 @@ function Entry({ icon, title, sub, onClick, gold }) {
     </button>
   );
 }
+const dangerActionPattern = /放弃|移除|Discard|Remove/i;
+
 function Modal({ info, close }) {
+  const t = useUiText();
   const ref = useRef(null);
   useEffect(() => {
     ref.current.showModal();
@@ -79,6 +89,7 @@ function Modal({ info, close }) {
     close();
     info.resume?.();
   }
+  const isDanger = dangerActionPattern.test(info.yes || '');
   return (
     <dialog
       className="dialog"
@@ -92,17 +103,17 @@ function Modal({ info, close }) {
     >
       <span className="dialog-symbol" aria-hidden="true">
         {info.symbolImage ? <img src={info.symbolImage} width="28" height="28" alt="" /> :
-          <Icon name={/放弃|移除/.test(info.yes) ? 'archive' : 'lock'} />}
+          <Icon name={isDanger ? 'archive' : 'lock'} />}
       </span>
       <h2 id="dialog-title">{info.title}</h2>
       <p id="dialog-description">{info.text}</p>
-      {info.detailsUrl && <a className="link" href={info.detailsUrl} target="_blank" rel="noreferrer">查看火山方舟数据条款</a>}
+      {info.detailsUrl && <a className="link" href={info.detailsUrl} target="_blank" rel="noreferrer">{t('查看火山方舟数据条款')}</a>}
       <div className="actions">
         <button className="secondary" autoFocus onClick={cancel}>
           {info.cancel}
         </button>
         <button
-          className={/放弃|移除/.test(info.yes) ? 'danger' : 'primary'}
+          className={isDanger ? 'danger' : 'primary'}
           onClick={() => {
             close();
             info.go();
@@ -119,15 +130,16 @@ const recordStages = ['录题', '看解析', '收录'];
 const reviewStages = ['独立重做', '对照', '记下结果'];
 const stageIndex = { crop: 0, edit: 0, result: 1, correct: 0, compare: 1, score: 2 };
 function StageTrack({ page }) {
+  const t = useUiText();
   const current = stageIndex[page];
   if (current === undefined) return null;
   const labels = ['correct', 'compare', 'score'].includes(page) ? reviewStages : recordStages;
   return (
-    <ol className="stage-track" aria-label="当前进度">
+    <ol className="stage-track" aria-label={t('当前进度')}>
       {labels.map((label, i) => (
         <li key={label} aria-current={i === current ? 'step' : undefined} className={i < current ? 'passed' : ''}>
           <span aria-hidden="true" className="stage-dot" />
-          {label}
+          {t(label)}
         </li>
       ))}
     </ol>

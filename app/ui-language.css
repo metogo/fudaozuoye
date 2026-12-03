@@ -1,7 +1,8 @@
 /* Keep the compact switch legible inside the existing header controls. */
 .apple-ui .chat-header > div:first-child { flex: 1; min-width: 0; }
-.apple-ui .home-chat-header .chat-header-actions { margin: 0; padding: 0; gap: 10px; border: 0; background: transparent; box-shadow: none; }
-.apple-ui .chat-header .pay-account-pill { min-height: 36px; padding-inline: 14px; font-size: 12px; line-height: 1; letter-spacing: .01em; }
+.apple-ui .home-chat-header .chat-header-actions { margin: 0; padding: 0; gap: 8px; border: 0; background: transparent; box-shadow: none; }
+.apple-ui .chat-header .pay-account-pill { min-height: 32px; padding-inline: 10px; font-size: 11px; line-height: 1; letter-spacing: .01em; }
+.apple-ui .chat-header .pay-account-pill--icon { width: 32px; min-width: 32px; height: 32px; padding-inline: 0; justify-content: center; }
 .apple-ui .lesson-chat-shell .chat-header .pay-account-pill { min-height: 32px; padding-inline: 10px; margin-inline: 2px; font-size: 11px; }
 .apple-ui .chat-header-actions .pay-account-pill::before,
 .apple-ui .chat-header-actions .pay-account-pill + button::before { display: none; }

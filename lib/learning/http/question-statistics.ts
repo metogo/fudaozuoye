@@ -1,16 +1,37 @@
 import { assertContentLength, assertRateLimit, assertSameOrigin } from "../request-guards";
 import { consentRateIdentity, hasValidConsent } from "../server-state";
-import { questionStatisticsStore, type QuestionStatisticsStore } from "../question-statistics";
+import {
+  questionStatisticsStore,
+  sheetCheckStatisticsStore,
+  type QuestionStatisticsStore,
+} from "../question-statistics";
 import { ServiceError } from "../errors";
 
 const headers = { "Cache-Control": "no-store" };
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-export function statisticsHandlers(getStore: () => QuestionStatisticsStore = questionStatisticsStore) {
+export function statisticsHandlers(
+  getStore: () => QuestionStatisticsStore = questionStatisticsStore,
+  getSheetStore?: () => QuestionStatisticsStore,
+) {
+  const resolveSheetStore = getSheetStore ?? (getStore === questionStatisticsStore ? sheetCheckStatisticsStore : undefined);
   return {
     async get(): Promise<Response> {
-      try { return Response.json({ total: await getStore().total() }, { headers }); }
-      catch (error) { return unavailable(error); }
+      try {
+        const totalPromise = getStore().total();
+        const sheetTotalPromise = resolveSheetStore
+          ? resolveSheetStore().total().catch(() => null)
+          : Promise.resolve(null);
+        const [total, sheetTotal] = await Promise.all([totalPromise, sheetTotalPromise]);
+        return Response.json(
+          typeof sheetTotal === "number" && Number.isSafeInteger(sheetTotal) && sheetTotal >= 0
+            ? { total, sheetTotal }
+            : { total },
+          { headers },
+        );
+      } catch (error) {
+        return unavailable(error);
+      }
     },
     async post(request: Request): Promise<Response> {
       try { assertSameOrigin(request); }

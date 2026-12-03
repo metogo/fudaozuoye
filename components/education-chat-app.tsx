@@ -29,10 +29,12 @@ import type {
   BoardWorkspaceState,
   ChatMessage,
   ClientSessionState,
+  GradeBand,
   IllustrationAvailability,
   IllustrationFrame,
   IllustrationLesson,
   LearningChoice,
+  Subject,
   LearningGate,
   LearningSession,
   LearningTurnInput,
@@ -55,26 +57,115 @@ import { WechatEnvGuide } from "./wechat-env-guide";
 import { WechatPaySheet, type PaySheetInitialTab } from "./wechat-pay-sheet";
 import { createOptionalLearningFeature } from "./optional-learning-feature";
 import { resolveSheetCheckBetaEnabled } from "@/lib/browser/sheet-beta";
+import { resolvePracticeBetaEnabled } from "@/lib/browser/practice-beta";
 import {
   getNextUntutoredSheetItem,
   getSheetFocusItems,
+  readNotebookPracticeItems,
   type SheetCheckSessionState,
 } from "@/lib/browser/sheet-notebook-bridge";
+import type {
+  PracticeSheetDifficulty,
+  PracticeSheetSourceItem,
+} from "@/lib/learning/practice-sheet";
+
+import type { FeedbackSource } from "@/lib/learning/feedback";
+import type { PersonalCenterView } from "./personal-center-modal";
 
 const loadSheetCheckModal = () =>
   import("./sheet-check-modal").then((module) => ({ default: module.SheetCheckModal }));
 
+const loadPracticeSheetModal = () =>
+  import("./practice-sheet-modal").then((module) => ({ default: module.PracticeSheetModal }));
+
+const loadPersonalCenterModal = () =>
+  import("./personal-center-modal").then((module) => ({ default: module.PersonalCenterModal }));
+
+const PRACTICE_DEMO_ITEMS: PracticeSheetSourceItem[] = [
+  {
+    id: "demo-1",
+    number: "(3)",
+    questionText: "直接写出得数：$9 \\times 7 = (\\quad\\quad)$",
+    studentAnswer: "56",
+    expectedAnswer: "63",
+    errorTag: "口诀混淆",
+    reason: "七九六十三，容易和七八五十六混淆。",
+    subject: "math",
+  },
+  {
+    id: "demo-2",
+    number: "7",
+    questionText: "用简便方法计算：$25 \\times (40 + 4)$",
+    studentAnswer: "1004",
+    expectedAnswer: "1100",
+    errorTag: "乘法分配律漏乘",
+    reason: "只算了 $25 \\times 40 = 1000$，漏算了 $25 \\times 4 = 100$。",
+    subject: "math",
+  },
+  {
+    id: "demo-3",
+    number: "8",
+    questionText: "一个长方形花坛长 $12$ 米，宽 $5$ 米，它的周长是多少米？",
+    studentAnswer: "17 米",
+    expectedAnswer: "34 米",
+    errorTag: "周长漏乘 2",
+    reason: "只算了一条长加一条宽，漏乘 2。",
+    subject: "math",
+  },
+  {
+    id: "demo-4",
+    number: "9",
+    questionText: "四年级有 4 个班，每班分 18 盒粉笔，另外还有 12 盒备用，一共有多少盒粉笔？",
+    studentAnswer: "",
+    expectedAnswer: "84 盒",
+    errorTag: "两步应用题未作答",
+    reason: "先算 4 个班共分多少盒，再加上备用粉笔。",
+    subject: "math",
+  },
+];
+
+import { useUiText } from "./ui-language";
+
+function OptionalLoadingOverlay({ label, dark = false }: { label: string; dark?: boolean }) {
+  const t = useUiText();
+  return (
+    <div
+      role="status"
+      aria-label={t(label)}
+      className={
+        dark
+          ? "fixed inset-0 z-50 flex flex-col items-center justify-center gap-3 bg-[#0f1c18]/96 text-[#f5f1e6] backdrop-blur-sm"
+          : "fixed inset-0 z-50 flex flex-col items-center justify-center gap-3 bg-[#f7f4ec]/96 text-[#163a30] backdrop-blur-sm"
+      }
+    >
+      <span
+        className={
+          dark
+            ? "h-6 w-6 animate-spin rounded-full border-2 border-amber-200/20 border-t-amber-300"
+            : "h-6 w-6 animate-spin rounded-full border-2 border-emerald-900/20 border-t-emerald-800"
+        }
+      />
+      <span className="text-sm font-semibold">{t(label)}</span>
+    </div>
+  );
+}
+
+const PracticeSheetModal = createOptionalLearningFeature<ComponentProps<typeof import("./practice-sheet-modal").PracticeSheetModal>>(
+  loadPracticeSheetModal,
+  "变式巩固卷",
+  <OptionalLoadingOverlay label="正在准备全屏出卷台…" dark />,
+);
+
+const PersonalCenterModal = createOptionalLearningFeature<ComponentProps<typeof import("./personal-center-modal").PersonalCenterModal>>(
+  loadPersonalCenterModal,
+  "个人中心",
+  <OptionalLoadingOverlay label="正在打开个人中心…" />,
+);
+
 const SheetCheckModal = createOptionalLearningFeature<ComponentProps<typeof import("./sheet-check-modal").SheetCheckModal>>(
   loadSheetCheckModal,
   "整页批改",
-  <div
-    role="status"
-    aria-label="正在打开整页批改"
-    className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-3 bg-[#f7f4ec]/96 text-[#163a30] backdrop-blur-sm"
-  >
-    <span className="h-6 w-6 animate-spin rounded-full border-2 border-emerald-900/20 border-t-emerald-800" />
-    <span className="text-sm font-semibold">正在打开整页批改…</span>
-  </div>,
+  <OptionalLoadingOverlay label="正在打开整页批改…" />,
 );
 import { STREAMING_FINISH_MS } from "./streaming-indicator";
 import { useOriginalImagePersistence } from "./original-image-persistence";
@@ -175,8 +266,93 @@ export function EducationChatApp() {
   const [notice, setNotice] = useState("");
   const [wechatGuide, setWechatGuide] = useState<{ open: boolean; reason?: string }>({ open: false });
   const [sheetBetaEnabled, setSheetBetaEnabled] = useState(true);
+  const [practiceBetaEnabled, setPracticeBetaEnabled] = useState(true);
   const [sheetCheckOpen, setSheetCheckOpen] = useState(false);
+  const [personalCenter, setPersonalCenter] = useState<{
+    open: boolean;
+    view: PersonalCenterView;
+    feedbackSource: FeedbackSource;
+  }>({ open: false, view: "overview", feedbackSource: "profile" });
+  const openPersonalCenter = useCallback(
+    (view: PersonalCenterView = "overview", feedbackSource: FeedbackSource = "profile") => {
+      setPersonalCenter({ open: true, view, feedbackSource });
+    },
+    [],
+  );
   const [sheetSession, setSheetSession] = useState<SheetCheckSessionState | null>(null);
+  const [practiceSheetState, setPracticeSheetState] = useState<{
+    items: PracticeSheetSourceItem[];
+    initialSelectedIds?: string[];
+    subject: Subject | "mixed";
+    gradeBand: GradeBand;
+    initialDifficulty: PracticeSheetDifficulty;
+    autoStart: boolean;
+  } | null>(null);
+  const practiceUrlHandledRef = useRef(false);
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setPracticeBetaEnabled(resolvePracticeBetaEnabled());
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, []);
+  useEffect(() => {
+    // Wait until consent handshake (`ready`) completes so /learning/practice-sheet has a valid consent cookie.
+    if (!ready || practiceUrlHandledRef.current) return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("practice_demo") === "1") {
+      practiceUrlHandledRef.current = true;
+      const timer = window.setTimeout(() => {
+        setPracticeBetaEnabled(true);
+        setPracticeSheetState({
+          items: PRACTICE_DEMO_ITEMS,
+          subject: "math",
+          gradeBand: "primary",
+          initialDifficulty: "same",
+          autoStart: true,
+        });
+      }, 40);
+      return () => window.clearTimeout(timer);
+    }
+    if (params.get("practice_notebook") === "1") {
+      practiceUrlHandledRef.current = true;
+      let active = true;
+      let pickedIds: string[] | undefined;
+      let pickedDifficulty: PracticeSheetDifficulty = "same";
+      try {
+        const raw = sessionStorage.getItem("fdzy-practice-picked-v1");
+        if (raw) {
+          sessionStorage.removeItem("fdzy-practice-picked-v1");
+          const parsed = JSON.parse(raw) as { ids?: unknown; difficulty?: unknown };
+          if (Array.isArray(parsed.ids)) {
+            pickedIds = parsed.ids.filter((id): id is string => typeof id === "string" && id.trim().length > 0);
+          }
+          if (parsed.difficulty === "step_up") pickedDifficulty = "step_up";
+        }
+      } catch {
+        // Ignore restricted sessionStorage errors.
+      }
+      const autoStart = params.get("auto_start") === "1" && Boolean(pickedIds?.length);
+      void readNotebookPracticeItems(8, 1500, pickedIds).then((items) => {
+        if (!active) return;
+        setPracticeBetaEnabled(true);
+        if (items.length === 0) {
+          setNotice("本地错题本还没有错题，可以先拍整页批改或录题后再生成巩固卷。");
+          return;
+        }
+        const uniqueSubjects = new Set(items.map((item) => item.subject).filter(Boolean));
+        setPracticeSheetState({
+          items,
+          subject: uniqueSubjects.size > 1 ? "mixed" : (items[0]?.subject ?? "math"),
+          gradeBand: "primary",
+          initialDifficulty: pickedDifficulty,
+          autoStart,
+        });
+      });
+      return () => {
+        active = false;
+      };
+    }
+  }, [ready]);
   useEffect(() => {
     const url = sheetSession?.previewUrl;
     return () => {
@@ -1588,6 +1764,7 @@ export function EducationChatApp() {
           if (!session && !ensureWechatReadyForNewQuestion()) return;
           setSheetCheckOpen(true);
         } : undefined}
+        onOpenPersonalCenter={() => openPersonalCenter("overview", "profile")}
         sheetSessionBanner={
           sheetBetaEnabled && sheetSession && messages.length > 0
             ? {
@@ -1617,7 +1794,7 @@ export function EducationChatApp() {
           authenticated: wechatAccount.authenticated,
           displayName: wechatAccount.user?.displayName ?? null,
           entitlement: wechatAccount.entitlement,
-          onOpenAccount: () => openPaySheet("account"),
+          onOpenAccount: () => openPersonalCenter("overview", "profile"),
           onOpenPaywall: () => openPaySheet("plans"),
           onOpenWechatGuide: () => openWechatGuide(),
           onStartLogin: () => wechatAccount.startWechatLogin("none"),
@@ -1765,7 +1942,41 @@ export function EducationChatApp() {
             setCropFile({ file: sheetFile, replaceProblem: Boolean(session || messages.length > 0) });
             setSheetCheckOpen(false);
           }}
+          onOpenPracticeSheet={
+            practiceBetaEnabled
+              ? (payload) => {
+                  setPracticeSheetState({
+                    items: payload.items,
+                    initialSelectedIds: payload.initialSelectedIds,
+                    subject: payload.subject,
+                    gradeBand: payload.gradeBand,
+                    initialDifficulty: payload.initialDifficulty,
+                    autoStart: false,
+                  });
+                }
+              : undefined
+          }
+          onOpenFeedback={() => {
+            setSheetCheckOpen(false);
+            openPersonalCenter("feedback", "sheet_check");
+          }}
           onClose={() => setSheetCheckOpen(false)}
+        />
+      )}
+      {practiceSheetState && (
+        <PracticeSheetModal
+          sourceItems={practiceSheetState.items}
+          initialSelectedIds={practiceSheetState.initialSelectedIds}
+          subject={practiceSheetState.subject}
+          gradeBand={practiceSheetState.gradeBand}
+          initialDifficulty={practiceSheetState.initialDifficulty}
+          autoStart={practiceSheetState.autoStart}
+          reasoningLevel={reasoningLevel}
+          onClose={() => setPracticeSheetState(null)}
+          onGradePrintedSheet={() => {
+            setPracticeSheetState(null);
+            setSheetCheckOpen(true);
+          }}
         />
       )}
       {wechatAccount.abVariant === "pay" && (
@@ -1812,8 +2023,30 @@ export function EducationChatApp() {
             onLogout={() => wechatAccount.logout()}
             onTrackFunnel={wechatAccount.trackFunnel}
             onAutoCheckoutHandled={() => setPaySheet((current) => ({ ...current, autoCheckoutSku: null }))}
+            onOpenFeedback={() => {
+              setPaySheet((current) => ({ ...current, open: false, autoCheckoutSku: null }));
+              openPersonalCenter("feedback", "paywall");
+            }}
           />
         </>
+      )}
+      {personalCenter.open && (
+        <PersonalCenterModal
+          open={personalCenter.open}
+          initialView={personalCenter.view}
+          feedbackSource={personalCenter.feedbackSource}
+          abVariant={wechatAccount.abVariant}
+          isWechat={wechatAccount.isWechat}
+          authenticated={wechatAccount.authenticated}
+          user={wechatAccount.user}
+          entitlement={wechatAccount.entitlement}
+          community={wechatAccount.community}
+          onClose={() => setPersonalCenter((current) => ({ ...current, open: false }))}
+          onStartLogin={(action) => wechatAccount.startWechatLogin(action)}
+          onOpenPaywall={() => openPaySheet("plans")}
+          onOpenWechatGuide={() => openWechatGuide()}
+          onLogout={() => wechatAccount.logout()}
+        />
       )}
     </>
   );

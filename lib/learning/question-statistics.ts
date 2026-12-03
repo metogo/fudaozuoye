@@ -4,6 +4,9 @@ import cloudbase from "@cloudbase/js-sdk";
 export const STATISTICS_COLLECTION = "learning_statistics";
 export const SUBMISSIONS_COLLECTION = "learning_submissions";
 export const QUESTION_COUNTER_ID = "question_entries";
+export const SHEET_CHECK_COUNTER_ID = "sheet_check_entries";
+export const QUESTION_METRIC = "conversation_entry";
+export const SHEET_CHECK_METRIC = "sheet_check_entry";
 
 type DbResult = { code?: string; data?: unknown; updated?: number; upsert_id?: string };
 type Document = { get(): Promise<DbResult>; update(data: object): Promise<DbResult>; set(data: object): Promise<DbResult> };
@@ -36,30 +39,34 @@ async function transactionDocument(document: Document, optional = false): Promis
   return data.list[0];
 }
 
-function counter(value: unknown) {
+function counter(value: unknown, expectedMetric = QUESTION_METRIC) {
   if (!value || typeof value !== "object") throw new Error("STATISTICS_NOT_INITIALIZED");
   const item = value as Record<string, unknown>;
   const { baseline, actualCount } = item;
-  if (item.version !== 1 || item.metric !== "conversation_entry" ||
+  if (item.version !== 1 || item.metric !== expectedMetric ||
       typeof baseline !== "number" || !Number.isSafeInteger(baseline) || baseline < 0 ||
       typeof actualCount !== "number" || !Number.isSafeInteger(actualCount) || actualCount < 0 ||
       !Number.isSafeInteger(baseline + actualCount + 1)) throw new Error("STATISTICS_INVALID_COUNTER");
   return { baseline, actualCount, total: baseline + actualCount };
 }
 
-export function createQuestionStatisticsStore(db: StatisticsDatabase, counterId = QUESTION_COUNTER_ID): QuestionStatisticsStore {
+export function createQuestionStatisticsStore(
+  db: StatisticsDatabase,
+  counterId = QUESTION_COUNTER_ID,
+  expectedMetric = QUESTION_METRIC,
+): QuestionStatisticsStore {
   return {
     async total() {
       const data = checked(await db.collection(STATISTICS_COLLECTION).doc(counterId).get());
       if (!Array.isArray(data) || data.length !== 1) throw new Error("STATISTICS_NOT_INITIALIZED");
-      return counter(data[0]).total;
+      return counter(data[0], expectedMetric).total;
     },
     record(submissionId) {
       const eventId = createHash("sha256").update(`${counterId}:${submissionId}`).digest("hex");
       return db.runTransaction(async transaction => {
         const aggregate = transaction.collection(STATISTICS_COLLECTION).doc(counterId);
         const event = transaction.collection(SUBMISSIONS_COLLECTION).doc(eventId);
-        const current = counter(await transactionDocument(aggregate));
+        const current = counter(await transactionDocument(aggregate), expectedMetric);
         const existing = await transactionDocument(event, true);
         if (existing !== null) {
           if (!existing || typeof existing !== "object" || (existing as Record<string, unknown>).counterId !== counterId)
@@ -94,5 +101,10 @@ export function statisticsDatabase(): StatisticsDatabase {
 
 let store: QuestionStatisticsStore | undefined;
 export function questionStatisticsStore(): QuestionStatisticsStore {
-  return store ??= createQuestionStatisticsStore(statisticsDatabase());
+  return store ??= createQuestionStatisticsStore(statisticsDatabase(), QUESTION_COUNTER_ID, QUESTION_METRIC);
+}
+
+let sheetStore: QuestionStatisticsStore | undefined;
+export function sheetCheckStatisticsStore(): QuestionStatisticsStore {
+  return sheetStore ??= createQuestionStatisticsStore(statisticsDatabase(), SHEET_CHECK_COUNTER_ID, SHEET_CHECK_METRIC);
 }

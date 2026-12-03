@@ -58,4 +58,13 @@ describe("首页全站解题次数", () => {
     expect(await screen.findByText("已累计解题 123,456,789 次")).toBeTruthy();
     expect(screen.getByRole("status").querySelector(".home-question-count-value")?.textContent).toBe("123,456,789");
   });
+  it("当返回批改试卷总数时以双列对齐展示并支持中英切换", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ total: 10143, sheetTotal: 1201 })));
+    render(<UiLanguageProvider><UiLanguageSwitch/><HomeQuestionCount active/></UiLanguageProvider>);
+    expect(await screen.findByText("累计陪伴解题 10,143 题，累计批改试卷 1,201 张")).toBeTruthy();
+    expect(screen.getByText("累计陪伴解题")).toBeTruthy();
+    expect(screen.getByText("累计批改试卷")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "English interface" }));
+    expect(screen.getByText("10,143 questions guided, 1,201 worksheets graded")).toBeTruthy();
+  });
 });

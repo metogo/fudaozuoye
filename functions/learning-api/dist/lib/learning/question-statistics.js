@@ -3,15 +3,19 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.QUESTION_COUNTER_ID = exports.SUBMISSIONS_COLLECTION = exports.STATISTICS_COLLECTION = void 0;
+exports.SHEET_CHECK_METRIC = exports.QUESTION_METRIC = exports.SHEET_CHECK_COUNTER_ID = exports.QUESTION_COUNTER_ID = exports.SUBMISSIONS_COLLECTION = exports.STATISTICS_COLLECTION = void 0;
 exports.createQuestionStatisticsStore = createQuestionStatisticsStore;
 exports.statisticsDatabase = statisticsDatabase;
 exports.questionStatisticsStore = questionStatisticsStore;
+exports.sheetCheckStatisticsStore = sheetCheckStatisticsStore;
 const node_crypto_1 = require("node:crypto");
 const js_sdk_1 = __importDefault(require("@cloudbase/js-sdk"));
 exports.STATISTICS_COLLECTION = "learning_statistics";
 exports.SUBMISSIONS_COLLECTION = "learning_submissions";
 exports.QUESTION_COUNTER_ID = "question_entries";
+exports.SHEET_CHECK_COUNTER_ID = "sheet_check_entries";
+exports.QUESTION_METRIC = "conversation_entry";
+exports.SHEET_CHECK_METRIC = "sheet_check_entry";
 function checked(result) {
     if (result.code)
         throw new Error(`STATISTICS_DATABASE_${result.code}`);
@@ -31,32 +35,32 @@ async function transactionDocument(document, optional = false) {
         throw new Error("STATISTICS_INVALID_TRANSACTION_DOCUMENT");
     return data.list[0];
 }
-function counter(value) {
+function counter(value, expectedMetric = exports.QUESTION_METRIC) {
     if (!value || typeof value !== "object")
         throw new Error("STATISTICS_NOT_INITIALIZED");
     const item = value;
     const { baseline, actualCount } = item;
-    if (item.version !== 1 || item.metric !== "conversation_entry" ||
+    if (item.version !== 1 || item.metric !== expectedMetric ||
         typeof baseline !== "number" || !Number.isSafeInteger(baseline) || baseline < 0 ||
         typeof actualCount !== "number" || !Number.isSafeInteger(actualCount) || actualCount < 0 ||
         !Number.isSafeInteger(baseline + actualCount + 1))
         throw new Error("STATISTICS_INVALID_COUNTER");
     return { baseline, actualCount, total: baseline + actualCount };
 }
-function createQuestionStatisticsStore(db, counterId = exports.QUESTION_COUNTER_ID) {
+function createQuestionStatisticsStore(db, counterId = exports.QUESTION_COUNTER_ID, expectedMetric = exports.QUESTION_METRIC) {
     return {
         async total() {
             const data = checked(await db.collection(exports.STATISTICS_COLLECTION).doc(counterId).get());
             if (!Array.isArray(data) || data.length !== 1)
                 throw new Error("STATISTICS_NOT_INITIALIZED");
-            return counter(data[0]).total;
+            return counter(data[0], expectedMetric).total;
         },
         record(submissionId) {
             const eventId = (0, node_crypto_1.createHash)("sha256").update(`${counterId}:${submissionId}`).digest("hex");
             return db.runTransaction(async (transaction) => {
                 const aggregate = transaction.collection(exports.STATISTICS_COLLECTION).doc(counterId);
                 const event = transaction.collection(exports.SUBMISSIONS_COLLECTION).doc(eventId);
-                const current = counter(await transactionDocument(aggregate));
+                const current = counter(await transactionDocument(aggregate), expectedMetric);
                 const existing = await transactionDocument(event, true);
                 if (existing !== null) {
                     if (!existing || typeof existing !== "object" || existing.counterId !== counterId)
@@ -94,5 +98,9 @@ function statisticsDatabase() {
 }
 let store;
 function questionStatisticsStore() {
-    return store ??= createQuestionStatisticsStore(statisticsDatabase());
+    return store ??= createQuestionStatisticsStore(statisticsDatabase(), exports.QUESTION_COUNTER_ID, exports.QUESTION_METRIC);
+}
+let sheetStore;
+function sheetCheckStatisticsStore() {
+    return sheetStore ??= createQuestionStatisticsStore(statisticsDatabase(), exports.SHEET_CHECK_COUNTER_ID, exports.SHEET_CHECK_METRIC);
 }

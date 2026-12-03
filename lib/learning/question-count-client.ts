@@ -7,12 +7,25 @@ export function statisticsUrl() {
   return learningApiUrl("/learning/statistics");
 }
 
-export async function readQuestionTotal(signal?: AbortSignal): Promise<number> {
+export interface LearningStatisticsSnapshot {
+  total: number;
+  sheetTotal: number | null;
+}
+
+export async function readLearningStatistics(signal?: AbortSignal): Promise<LearningStatisticsSnapshot> {
   const response = await fetch(statisticsUrl(), { cache: "no-store", signal });
   if (!response.ok) throw new Error("统计暂不可用");
-  const data = await response.json() as { total?: unknown };
+  const data = await response.json() as { total?: unknown; sheetTotal?: unknown };
   if (typeof data.total !== "number" || !Number.isSafeInteger(data.total) || data.total < 0) throw new Error("统计结果无效");
-  return data.total;
+  const sheetTotal =
+    typeof data.sheetTotal === "number" && Number.isSafeInteger(data.sheetTotal) && data.sheetTotal >= 0
+      ? data.sheetTotal
+      : null;
+  return { total: data.total, sheetTotal };
+}
+
+export async function readQuestionTotal(signal?: AbortSignal): Promise<number> {
+  return (await readLearningStatistics(signal)).total;
 }
 
 type ReporterOptions = {

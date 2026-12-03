@@ -2,7 +2,7 @@
 
 /* eslint-disable @next/next/no-img-element */
 
-import { UiLanguageSwitch, useUiText } from "./ui-language";
+import { useUiLocale, useUiText } from "./ui-language";
 import { VisitorAnalyticsSettings } from "./visitor-analytics";
 import { MissingProblemImage } from "./missing-problem-image";
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode, type ComponentProps } from "react";
@@ -96,6 +96,7 @@ interface LearningChatProps {
   onResponsePhoto: (file: File, intent: "answer" | "question") => void;
   onWhiteboard: (intent: "answer" | "question") => void;
   onOpenSheetCheck?: () => void;
+  onOpenPersonalCenter?: () => void;
   onSend: (text: string) => void | boolean | Promise<void | boolean>;
   onQuestion: (text: string, quote?: string) => void;
   onChoice: (gate: LearningGate, choice: LearningChoice) => void;
@@ -348,12 +349,29 @@ export function LearningChat(props: LearningChatProps) {
           </button>
         )}
         <CommaCompanion className="brand-mark" thinking={props.busy} canCelebrate={!props.notice && !hasPendingRetry} vip={effectiveVip}/>
-        {isHome && <span className="home-brand text-xs font-semibold tracking-wide text-stone-600">{t("专注作业")}</span>}
+        {isHome && <span className="home-brand whitespace-nowrap text-xs font-semibold tracking-wide text-stone-600">{t("专注作业")}</span>}
         {!isHome && props.session && <span className="block truncate text-[10px] font-medium text-stone-400">{t("模型识别为{grade}题", { grade: t(gradeBandLabels[props.session.problem.gradeBand]) })}</span>}
       </div>
-      <div className="chat-header-actions flex shrink-0 items-center gap-1">
-        {isHome && props.payAccount?.abVariant === "pay" && <HeaderPayAccountPill account={props.payAccount} vip={effectiveVip}/>}
-        {isHome && <UiLanguageSwitch/>}
+      <div className="chat-header-actions flex shrink-0 items-center gap-1.5">
+        {isHome && props.payAccount?.abVariant === "pay" ? (
+          <HeaderPayAccountPill
+            account={props.payAccount}
+            vip={effectiveVip}
+            onOpenProfile={props.onOpenPersonalCenter ?? props.payAccount.onOpenAccount}
+          />
+        ) : (
+          isHome && props.onOpenPersonalCenter && (
+            <button
+              type="button"
+              onClick={props.onOpenPersonalCenter}
+              aria-label={t("个人中心")}
+              title={t("个人中心与意见反馈")}
+              className="pay-account-pill pay-account-pill--icon flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-stone-200/90 bg-white/85 text-stone-600 transition hover:bg-white active:scale-95"
+            >
+              <ProfileGlyph className="h-4 w-4" />
+            </button>
+          )
+        )}
         {props.messages.length > 0 && <button type="button" onClick={() => setExportOpen(true)} aria-label={t("导出 PDF")} title={t("导出当前全部对话")} className="chat-export-trigger flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-xl px-2 text-xs font-medium text-stone-500 transition hover:bg-white hover:text-emerald-800"><DownloadIcon className="h-[18px] w-[18px]"/><span className="hidden min-[380px]:inline">{t("导出 PDF")}</span></button>}
         {props.session && <button type="button" onClick={props.onNewProblem} aria-label={t("开始新题")} title={t("开始新题")} className="chat-new-problem min-h-11 rounded-xl px-3 text-xs font-semibold text-stone-500 transition hover:bg-white hover:text-stone-900"><RefreshIcon className="h-[18px] w-[18px]"/><span>{t("开始新题")}</span></button>}
       </div>
@@ -367,11 +385,11 @@ export function LearningChat(props: LearningChatProps) {
               <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-600" aria-hidden="true" />
               <span className="truncate font-semibold">
                 {props.sheetSessionBanner.activeNumber
-                  ? `整页批改 · 第 ${props.sheetSessionBanner.activeNumber} 题`
-                  : "整页批改进行中"}
+                  ? t("整页批改 · 第 {num} 题", { num: props.sheetSessionBanner.activeNumber })
+                  : t("整页批改进行中")}
                 {props.sheetSessionBanner.remainingCount > 0
-                  ? ` · 还剩 ${props.sheetSessionBanner.remainingCount} 题待订正`
-                  : " · 本页待订正题已全部听讲 ✓"}
+                  ? t(" · 还剩 {count} 题待订正", { count: props.sheetSessionBanner.remainingCount })
+                  : t(" · 本页待订正题已全部听讲 ✓")}
               </span>
             </div>
             <div className="flex shrink-0 items-center gap-1.5">
@@ -381,7 +399,7 @@ export function LearningChat(props: LearningChatProps) {
                 onClick={props.sheetSessionBanner.onReturnToSheet}
                 className="rounded-xl border border-emerald-200 bg-white px-2.5 py-1.5 text-[11.5px] font-semibold text-emerald-900 transition hover:bg-emerald-50 disabled:opacity-50"
               >
-                返回批改单
+                {t("返回批改单")}
               </button>
               {props.sheetSessionBanner.hasNextItem && props.sheetSessionBanner.onNextItem && (
                 <button
@@ -391,8 +409,8 @@ export function LearningChat(props: LearningChatProps) {
                   className="rounded-xl bg-[#19473b] px-2.5 py-1.5 text-[11.5px] font-semibold text-white transition hover:bg-[#21594b] disabled:opacity-50"
                 >
                   {props.sheetSessionBanner.nextItemNumber
-                    ? `下一错题 (${props.sheetSessionBanner.nextItemNumber}) →`
-                    : "下一道错题 →"}
+                    ? t("下一错题 ({num}) →", { num: props.sheetSessionBanner.nextItemNumber })
+                    : t("下一道错题 →")}
                 </button>
               )}
             </div>
@@ -599,48 +617,92 @@ function EmptyConversation({
   </section>;
 }
 
-function HeaderPayAccountPill({ account, vip }: { account: LearningChatPayAccountProps; vip: boolean }) {
-  if (!account.isWechat && !account.authenticated) {
-    return (
-      <button
-        type="button"
-        onClick={account.onOpenWechatGuide}
-        className="pay-account-pill flex min-h-9 shrink-0 items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3.5 text-xs font-semibold text-emerald-800 whitespace-nowrap transition hover:bg-emerald-100 active:scale-95"
-      >
-        <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-600" />
-        <span>微信打开</span>
-      </button>
-    );
-  }
+function ProfileGlyph({ className }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.9"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      aria-hidden="true"
+    >
+      <circle cx="12" cy="8" r="3.75" />
+      <path d="M5.2 19.8a6.8 6.8 0 0 1 13.6 0" />
+    </svg>
+  );
+}
+
+function HeaderPayAccountPill({
+  account,
+  vip,
+  onOpenProfile,
+}: {
+  account: LearningChatPayAccountProps;
+  vip: boolean;
+  onOpenProfile: () => void;
+}) {
+  const t = useUiText();
   if (!account.authenticated) {
     if (account.loading) {
       return (
-        <span className="pay-account-pill pay-account-pill--loading flex min-h-9 shrink-0 items-center gap-1.5 rounded-full border border-stone-200 bg-white/80 px-3.5 text-xs font-medium text-stone-400 whitespace-nowrap">
-          同步状态…
-        </span>
+        <button
+          type="button"
+          onClick={onOpenProfile}
+          aria-label={t("个人中心")}
+          title={t("个人中心与意见反馈")}
+          className="pay-account-pill pay-account-pill--icon pay-account-pill--loading flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-stone-200/80 bg-white/80 text-stone-400 transition active:scale-95"
+        >
+          <ProfileGlyph className="h-4 w-4" />
+        </button>
+      );
+    }
+    if (account.isWechat) {
+      return (
+        <button
+          type="button"
+          onClick={onOpenProfile}
+          aria-label={t("个人中心")}
+          title={t("个人中心与意见反馈")}
+          className="pay-account-pill flex h-8 shrink-0 items-center gap-1 rounded-full border border-emerald-200/90 bg-emerald-50/90 px-2.5 text-[11px] font-semibold text-emerald-800 whitespace-nowrap transition hover:bg-emerald-100 active:scale-95"
+        >
+          <ProfileGlyph className="h-3.5 w-3.5 text-emerald-700" />
+          <span>{t("登录")}</span>
+        </button>
       );
     }
     return (
       <button
         type="button"
-        onClick={account.onStartLogin}
-        className="pay-account-pill flex min-h-9 shrink-0 items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3.5 text-xs font-semibold text-emerald-800 whitespace-nowrap transition hover:bg-emerald-100 active:scale-95"
+        onClick={onOpenProfile}
+        aria-label={t("个人中心")}
+        title={t("个人中心与意见反馈")}
+        className="pay-account-pill pay-account-pill--icon flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-stone-200/90 bg-white/85 text-stone-600 transition hover:bg-white active:scale-95"
       >
-        <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-600" />
-        <span>微信登录</span>
+        <ProfileGlyph className="h-4 w-4" />
       </button>
     );
   }
   const ent = account.entitlement;
+  const isPaidMember = Boolean(ent?.isPaidMember ?? (ent?.isMember && !ent?.isTrial));
   if (vip && ent?.isMember) {
+    const title = isPaidMember
+      ? ent.earlyBirdSeatNo
+        ? t("个人中心 · 首批会员 #{seat}", { seat: ent.earlyBirdSeatNo })
+        : t("个人中心 · 无限会员")
+      : t("个人中心 · 试用会员（剩 {days} 天）", { days: Math.max(1, ent.trialDaysRemaining ?? 7) });
     return (
       <button
         type="button"
-        onClick={account.onOpenAccount}
-        className="pay-account-pill pay-account-pill--vip flex min-h-9 shrink-0 items-center gap-1.5 rounded-full border border-amber-300 bg-amber-50/95 px-3.5 text-xs font-semibold text-amber-900 whitespace-nowrap transition hover:bg-amber-100 active:scale-95"
+        onClick={onOpenProfile}
+        aria-label={t("个人中心")}
+        title={title}
+        className="pay-account-pill pay-account-pill--vip flex h-8 shrink-0 items-center gap-1 rounded-full border border-amber-300/90 bg-amber-50/95 px-2.5 text-[11px] font-semibold text-amber-900 whitespace-nowrap transition hover:bg-amber-100 active:scale-95"
       >
-        <span aria-hidden="true" className="text-[11px] leading-none text-amber-600">✦</span>
-        <span>{ent.earlyBirdSeatNo ? `首批会员 #${ent.earlyBirdSeatNo}` : "无限会员"}</span>
+        <ProfileGlyph className="h-3.5 w-3.5 text-amber-700" />
+        <span>VIP</span>
       </button>
     );
   }
@@ -649,20 +711,32 @@ function HeaderPayAccountPill({ account, vip }: { account: LearningChatPayAccoun
   return (
     <button
       type="button"
-      onClick={remaining === 0 ? account.onOpenPaywall : account.onOpenAccount}
-      className={`pay-account-pill flex min-h-9 shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-xs font-semibold whitespace-nowrap transition active:scale-95 ${
+      onClick={onOpenProfile}
+      aria-label={t("个人中心")}
+      title={remaining === 0 ? t("个人中心 · 免费额度已用完") : t("个人中心 · 剩 {count} 题", { count: remaining })}
+      className={`pay-account-pill flex h-8 shrink-0 items-center gap-1 rounded-full border px-2.5 text-[11px] font-semibold whitespace-nowrap transition active:scale-95 ${
         low
           ? "border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100"
-          : "border-stone-200 bg-white text-stone-700 hover:bg-stone-50"
+          : "border-stone-200/90 bg-white/90 text-stone-700 hover:bg-white"
       }`}
     >
-      <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${low ? "bg-amber-500" : "bg-emerald-500"}`} />
-      <span>{remaining === 0 ? "升级无限用" : `剩 ${remaining} 题`}</span>
+      <ProfileGlyph className={`h-3.5 w-3.5 ${low ? "text-amber-700" : "text-stone-500"}`} />
+      <span>{remaining === 0 ? t("升级") : t("剩{count}", { count: remaining })}</span>
     </button>
   );
 }
 
+function formatExpiryDate(iso: string | null | undefined, locale: "zh" | "en"): string {
+  if (!iso) return "";
+  if (locale === "zh") return formatDateZh(iso);
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+}
+
 function HomeQuotaStrip({ account }: { account: LearningChatPayAccountProps }) {
+  const t = useUiText();
+  const locale = useUiLocale();
   if (!account.authenticated) {
     return (
       <button
@@ -670,19 +744,27 @@ function HomeQuotaStrip({ account }: { account: LearningChatPayAccountProps }) {
         onClick={account.isWechat ? account.onStartLogin : account.onOpenWechatGuide}
         className="truncate text-left text-[11px] font-medium text-stone-500 transition hover:text-emerald-800"
       >
-        {account.isWechat ? "微信快捷登录 · 免费体验 5 题" : "微信内打开 · 免费体验 5 题"}
+        {account.isWechat ? t("登录享 7 天 VIP 试用") : t("微信打开享 7 天 VIP 试用")}
       </button>
     );
   }
   const ent = account.entitlement;
+  const isPaidMember = Boolean(ent?.isPaidMember ?? (ent?.isMember && !ent?.isTrial));
+  const isTrial = Boolean(ent?.isTrial && !isPaidMember);
   if (ent?.isMember) {
+    const expiry = isPaidMember ? ent.membershipExpiresAt : ent.trialExpiresAt;
+    const expiryText = formatExpiryDate(expiry, locale);
     return (
       <button
         type="button"
         onClick={account.onOpenAccount}
         className="truncate text-left text-[11px] font-semibold text-amber-800 transition hover:underline"
       >
-        ✦ VIP 无限会员{ent.membershipExpiresAt ? ` · 至 ${formatDateZh(ent.membershipExpiresAt)}` : ""}
+        {isTrial
+          ? t("✦ VIP 试用 · 剩 {days} 天", { days: Math.max(1, ent.trialDaysRemaining ?? 7) })
+          : expiryText
+            ? t("✦ VIP 会员 · 至 {date}", { date: expiryText })
+            : t("✦ VIP 会员")}
       </button>
     );
   }
@@ -694,7 +776,9 @@ function HomeQuotaStrip({ account }: { account: LearningChatPayAccountProps }) {
       onClick={account.onOpenPaywall}
       className={`truncate text-left text-[11px] font-medium transition hover:underline ${remaining <= 1 ? "text-amber-700" : "text-stone-500"}`}
     >
-      {remaining > 0 ? `免费体验剩余 ${remaining}/${total} 题 · 升级无限用` : "免费 5 题已用完 · 开通无限使用"}
+      {remaining > 0
+        ? t("免费剩 {remaining}/{total} 题 · 升级", { remaining, total })
+        : t("免费额度已用完 · 升级会员")}
     </button>
   );
 }

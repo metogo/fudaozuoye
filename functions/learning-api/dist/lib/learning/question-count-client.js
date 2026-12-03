@@ -2,6 +2,7 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.QUESTION_STATISTICS_CHANGED = exports.QUESTION_ENTRY_QUEUE_KEY = void 0;
 exports.statisticsUrl = statisticsUrl;
+exports.readLearningStatistics = readLearningStatistics;
 exports.readQuestionTotal = readQuestionTotal;
 exports.createQuestionEntryReporter = createQuestionEntryReporter;
 const api_url_1 = require("./api-url");
@@ -10,14 +11,20 @@ exports.QUESTION_STATISTICS_CHANGED = "question-statistics-changed";
 function statisticsUrl() {
     return (0, api_url_1.learningApiUrl)("/learning/statistics");
 }
-async function readQuestionTotal(signal) {
+async function readLearningStatistics(signal) {
     const response = await fetch(statisticsUrl(), { cache: "no-store", signal });
     if (!response.ok)
         throw new Error("统计暂不可用");
     const data = await response.json();
     if (typeof data.total !== "number" || !Number.isSafeInteger(data.total) || data.total < 0)
         throw new Error("统计结果无效");
-    return data.total;
+    const sheetTotal = typeof data.sheetTotal === "number" && Number.isSafeInteger(data.sheetTotal) && data.sheetTotal >= 0
+        ? data.sheetTotal
+        : null;
+    return { total: data.total, sheetTotal };
+}
+async function readQuestionTotal(signal) {
+    return (await readLearningStatistics(signal)).total;
 }
 function createQuestionEntryReporter({ storage, send, warn }) {
     const pending = new Set();
