@@ -493,3 +493,191 @@ html[lang="en"] .record-trigger { padding: 0 12px; font-size: 13px; }
   box-shadow: none;
   cursor: not-allowed;
 }
+
+/* Mistake book loading state: warm editorial banner + staggered shimmer skeletons */
+.notebook-toolbar .filters b.is-loading {
+  opacity: 0.48;
+  animation: notebook-pulse 1.5s ease-in-out infinite;
+}
+.notebook-loading {
+  padding-top: 12px;
+}
+.notebook-loading__banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 13px 15px;
+  border-radius: 16px;
+  border: 1px solid #d7e5dc;
+  background: linear-gradient(135deg, #f3f9f5 0%, #fbfaf4 100%);
+  box-shadow: 0 4px 16px rgba(24, 56, 45, 0.05);
+}
+.notebook-loading__emblem {
+  position: relative;
+  width: 38px;
+  height: 38px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: #ffffff;
+  color: var(--deep);
+  box-shadow: 0 2px 8px rgba(24, 56, 45, 0.08);
+}
+.notebook-loading__emblem .ui-icon {
+  width: 17px;
+  height: 17px;
+  stroke-width: 1.9;
+}
+.notebook-loading__ring {
+  position: absolute;
+  inset: -2px;
+  border-radius: 50%;
+  border: 2px solid rgba(31, 90, 74, 0.14);
+  border-top-color: var(--deep);
+  border-right-color: #d8a24a;
+  animation: notebook-spin 1.15s linear infinite;
+}
+.notebook-loading__copy {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.notebook-loading__copy strong {
+  font-size: 14px;
+  font-weight: 650;
+  color: #193c31;
+  line-height: 1.35;
+}
+.notebook-loading__copy span {
+  font-size: 12px;
+  color: #657c71;
+  line-height: 1.4;
+}
+.notebook-loading__dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+.notebook-loading__dots i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #4e8772;
+  animation: notebook-dot 1.2s ease-in-out infinite;
+}
+.notebook-loading__dots i:nth-child(2) {
+  animation-delay: 0.18s;
+}
+.notebook-loading__dots i:nth-child(3) {
+  animation-delay: 0.36s;
+}
+.notebook-loading__toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 14px 0 8px;
+}
+.notebook-loading__toolbar-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.notebook-skeleton-list {
+  display: flex;
+  flex-direction: column;
+}
+.notebook-skeleton-row {
+  padding: 15px 0 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+.notebook-skeleton-row + .notebook-skeleton-row {
+  border-top: 1px solid var(--line);
+}
+.notebook-skeleton-row__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 4px;
+}
+.notebook-skeleton-row__meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.notebook-skel-line,
+.notebook-skel-pill {
+  display: block;
+  border-radius: 999px;
+  background: linear-gradient(100deg, #ebf1ec 18%, #f8faf8 42%, #dde9e1 58%, #ebf1ec 82%);
+  background-size: 240% 100%;
+  animation: notebook-shimmer 1.85s ease-in-out infinite;
+  animation-delay: var(--skel-delay, 0ms);
+}
+.notebook-skel-line--title {
+  height: 17px;
+  border-radius: 8px;
+}
+.notebook-skel-line--sub {
+  height: 14px;
+  border-radius: 7px;
+  opacity: 0.85;
+}
+.notebook-skel-pill--filter {
+  width: 96px;
+  height: 36px;
+  border-radius: 14px;
+}
+.notebook-skel-pill--btn {
+  width: 84px;
+  height: 36px;
+  border-radius: 14px;
+}
+.notebook-skel-pill--meta {
+  width: 72px;
+  height: 16px;
+}
+.notebook-skel-pill--tag {
+  width: 48px;
+  height: 18px;
+  border-radius: 7px;
+}
+.notebook-skel-pill--count {
+  width: 42px;
+  height: 16px;
+}
+.notebook-skel-pill--cta {
+  width: 54px;
+  height: 20px;
+}
+@keyframes notebook-spin {
+  to { transform: rotate(360deg); }
+}
+@keyframes notebook-shimmer {
+  from { background-position: 120% 0; }
+  to { background-position: -120% 0; }
+}
+@keyframes notebook-dot {
+  0%, 80%, 100% { opacity: 0.25; transform: scale(0.85); }
+  40% { opacity: 1; transform: scale(1.1); }
+}
+@keyframes notebook-pulse {
+  0%, 100% { opacity: 0.35; }
+  50% { opacity: 0.85; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .notebook-toolbar .filters b.is-loading,
+  .notebook-loading__ring,
+  .notebook-loading__dots i,
+  .notebook-skel-line,
+  .notebook-skel-pill {
+    animation: none;
+  }
+}

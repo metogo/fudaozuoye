@@ -15,7 +15,7 @@ it("初始 HTML 已包含首页，不等待浏览器脚本和服务响应才展�
   expect(html).toContain("陪你一起解题。");
   expect(html).toContain("拍照解题");
   expect(html).toContain("整页批改");
-  expect(html).toContain("内测");
+  expect(html).toContain("Beta");
   expect(html).toContain("从相册选择题目");
   expect(html).toContain('fetchPriority="high"');
   expect(html).not.toContain("正在准备学习空间");

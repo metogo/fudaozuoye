@@ -410,6 +410,52 @@
     50% { opacity: 1; transform: scale(1.12); }
   }
 
+  /* Calm WeChat membership-syncing indicators & smooth Free->VIP transition */
+  .apple-ui .home-chat-shell {
+    transition: background 0.36s ease;
+  }
+  .apple-ui .home-chat-shell .pay-account-pill__spinner {
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    border: 1.5px solid rgba(25, 71, 59, 0.18);
+    border-top-color: #1d5b49;
+    border-right-color: #d4a13e;
+    flex-shrink: 0;
+    animation: home-sync-spin 0.9s linear infinite;
+  }
+  .apple-ui .home-chat-shell .home-quota-syncing__dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: linear-gradient(135deg, #256f59, #d4a13e);
+    flex-shrink: 0;
+    animation: home-startup-pulse 1.3s ease-in-out infinite;
+  }
+  @keyframes home-sync-spin {
+    to { transform: rotate(360deg); }
+  }
+  html[data-cached-vip="1"] .apple-ui .home-chat-shell,
+  html[data-cached-vip="1"] .home-chat-shell {
+    background:
+      radial-gradient(ellipse 88% 36% at 88% 0%, rgba(245, 198, 92, 0.17), transparent 64%),
+      radial-gradient(ellipse 64% 30% at 8% 12%, rgba(22, 118, 91, 0.08), transparent 62%),
+      #faf8f2;
+  }
+  html[data-cached-vip="1"] .home-chat-shell .home-core-card--sheet {
+    border-color: #e4cfa0;
+    background: linear-gradient(155deg, #fffdf8 0%, #f9f3e2 100%);
+    color: #203d34;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .apple-ui .home-chat-shell,
+    .apple-ui .home-chat-shell .pay-account-pill__spinner,
+    .apple-ui .home-chat-shell .home-quota-syncing__dot {
+      transition: none;
+      animation: none;
+    }
+  }
+
   /* VIP Editorial Theme: Warm Champagne Gold × Deep Forest Emerald (layout unchanged) */
   .apple-ui .home-chat-shell.home-vip-theme {
     background:

@@ -7,7 +7,7 @@ import type { AuthenticatedWechatUser, PayAbVariant, ProductScope, WechatUserEnt
 const OAUTH_STATE_TTL_SECONDS = 600;
 const WECHAT_OAUTH_TIMEOUT_MS = 8000;
 
-export type OAuthAutoAction = "none" | "paywall" | "pay_lite_monthly_2990" | "pay_annual_early_5900" | "pay_annual_std_9900";
+export type OAuthAutoAction = "none" | "paywall" | "pay_lite_monthly_2990" | "pay_annual_early_5900" | "pay_annual_std_9900" | "sheet_check";
 
 const ACTION_TO_CODE: Record<OAuthAutoAction, string> = {
   none: "0",
@@ -15,6 +15,7 @@ const ACTION_TO_CODE: Record<OAuthAutoAction, string> = {
   pay_lite_monthly_2990: "2",
   pay_annual_early_5900: "3",
   pay_annual_std_9900: "4",
+  sheet_check: "5",
 };
 
 const CODE_TO_ACTION: Record<string, OAuthAutoAction> = {
@@ -23,6 +24,7 @@ const CODE_TO_ACTION: Record<string, OAuthAutoAction> = {
   "2": "pay_lite_monthly_2990",
   "3": "pay_annual_early_5900",
   "4": "pay_annual_std_9900",
+  "5": "sheet_check",
 };
 
 function stateSecret(): Buffer {
@@ -39,6 +41,7 @@ export function normalizeAutoAction(raw: unknown): OAuthAutoAction {
   if (raw === "pay:lite_monthly_2990" || raw === "pay_lite_monthly_2990") return "pay_lite_monthly_2990";
   if (raw === "pay:annual_early_5900" || raw === "pay_annual_early_5900") return "pay_annual_early_5900";
   if (raw === "pay:annual_std_9900" || raw === "pay_annual_std_9900") return "pay_annual_std_9900";
+  if (raw === "sheet_check") return "sheet_check";
   return "none";
 }
 

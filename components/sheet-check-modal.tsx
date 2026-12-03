@@ -34,6 +34,7 @@ import type { ReasoningLevel } from "@/lib/learning/types";
 import { CameraIcon, CloseIcon, ImageIcon } from "./icons";
 import { RichLearningText } from "./lazy-rich-learning-text";
 import { useUiLocale, useUiText } from "./ui-language";
+import { useModalBackHistory } from "@/lib/browser/use-modal-back-history";
 import "./sheet-check.css";
 
 export interface SheetCheckModalProps {
@@ -305,6 +306,19 @@ export function SheetCheckModal({
     if (dialogRef.current?.open) dialogRef.current.close();
     onClose();
   };
+
+  useModalBackHistory(true, "sheet-check", () => {
+    if (lightboxOpen) {
+      setLightboxOpen(false);
+      return false;
+    }
+    if (phase === "prep") {
+      setPhase(result ? "done" : "idle");
+      return false;
+    }
+    close();
+    return true;
+  });
 
   const runCheck = async (
     file: File,
@@ -671,7 +685,7 @@ export function SheetCheckModal({
         <header className={`sheet-check-header ${phase === "checking" ? "sheet-check-header--immersive" : ""}`}>
           <div className="sheet-check-header__title">
             <span className="sheet-check-title">{t("整页批改")}</span>
-            <span className="sheet-check-beta-pill">{t("内测")}</span>
+            <span className="sheet-check-beta-pill">Beta</span>
           </div>
           <button type="button" className="sheet-check-close" onClick={close} aria-label={t("关闭整页批改")}>
             <CloseIcon className="h-5 w-5" />

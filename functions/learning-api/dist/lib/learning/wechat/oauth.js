@@ -26,6 +26,7 @@ const ACTION_TO_CODE = {
     pay_lite_monthly_2990: "2",
     pay_annual_early_5900: "3",
     pay_annual_std_9900: "4",
+    sheet_check: "5",
 };
 const CODE_TO_ACTION = {
     "0": "none",
@@ -33,6 +34,7 @@ const CODE_TO_ACTION = {
     "2": "pay_lite_monthly_2990",
     "3": "pay_annual_early_5900",
     "4": "pay_annual_std_9900",
+    "5": "sheet_check",
 };
 function stateSecret() {
     const configured = process.env.SESSION_STATE_SECRET?.trim() || process.env.WECHAT_APP_SECRET?.trim();
@@ -52,6 +54,8 @@ function normalizeAutoAction(raw) {
         return "pay_annual_early_5900";
     if (raw === "pay:annual_std_9900" || raw === "pay_annual_std_9900")
         return "pay_annual_std_9900";
+    if (raw === "sheet_check")
+        return "sheet_check";
     return "none";
 }
 /**

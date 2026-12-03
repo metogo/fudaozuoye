@@ -105,6 +105,7 @@ export const englishCopy = {
   '单张 A4 巩固卷最多选 {max} 题，留足手写空白更适合孩子作答。':
     'Up to {max} problems per A4 sheet so there is plenty of writing space.',
   '正在读取错题本…': 'Loading Mistake Book…',
+  '正在同步云端与本地错题记录': 'Syncing cloud and local mistake records',
   '自定义巩固卷操作栏': 'Custom practice sheet bar',
   '清空': 'Clear',
   '巩固卷难度': 'Sheet difficulty',

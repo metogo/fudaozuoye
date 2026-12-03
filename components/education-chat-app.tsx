@@ -611,6 +611,7 @@ export function EducationChatApp() {
     onAuthError: (message) => setNotice(message),
     onResumeAction: (action) => {
       if (action === "paywall") openPaySheet("plans");
+      else if (action === "sheet_check") setSheetCheckOpen(true);
       else if (action.startsWith("pay_")) openPaySheet("plans", undefined, action.slice("pay_".length));
     },
   });
@@ -1913,7 +1914,18 @@ export function EducationChatApp() {
           setWhiteboardIntent(intent);
         }}
         onOpenSheetCheck={sheetBetaEnabled ? () => {
-          if (!session && !ensureWechatReadyForNewQuestion()) return;
+          if (!session && wechatAccount.abVariant === "pay") {
+            if (!wechatAccount.isWechat) {
+              openWechatGuide("请在微信中打开小逗号，即可一键快捷登录并享受 5 题免费体验。");
+              return;
+            }
+            // Do not swallow or prematurely bounce the first tap while /auth/me is still in flight;
+            // SheetCheckModal enforces auth via admitImage before grading.
+            if (!wechatAccount.authenticated && !wechatAccount.loading) {
+              wechatAccount.startWechatLogin("sheet_check");
+              return;
+            }
+          }
           setSheetCheckOpen(true);
         } : undefined}
         onOpenPersonalCenter={() => openPersonalCenter("overview", "profile")}

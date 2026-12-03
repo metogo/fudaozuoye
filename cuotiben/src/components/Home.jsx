@@ -153,6 +153,57 @@ function QuestionList({ visible, open, selecting, selectedIds, onToggleSelect })
   })}<ListEndFade /></div>;
 }
 
+function NotebookLoadingState() {
+  const t = useUiText();
+  const skeletonWidths = [
+    ['86%', '58%'],
+    ['78%', '64%'],
+    ['88%', '46%'],
+  ];
+  return (
+    <div className="notebook-loading" aria-busy="true">
+      <div className="notebook-loading__banner" role="status" aria-live="polite">
+        <span className="notebook-loading__emblem" aria-hidden="true">
+          <span className="notebook-loading__ring" />
+          <Icon name="book" />
+        </span>
+        <div className="notebook-loading__copy">
+          <strong>{t('正在读取错题本…')}</strong>
+          <span>{t('正在同步云端与本地错题记录')}</span>
+        </div>
+        <span className="notebook-loading__dots" aria-hidden="true">
+          <i />
+          <i />
+          <i />
+        </span>
+      </div>
+      <div className="notebook-loading__toolbar" aria-hidden="true">
+        <span className="notebook-skel-pill notebook-skel-pill--filter" />
+        <div className="notebook-loading__toolbar-right">
+          <span className="notebook-skel-pill notebook-skel-pill--btn" />
+          <span className="notebook-skel-pill notebook-skel-pill--btn" />
+        </div>
+      </div>
+      <div className="notebook-skeleton-list" aria-hidden="true">
+        {skeletonWidths.map(([w1, w2], idx) => (
+          <div className="notebook-skeleton-row" key={idx} style={{ '--skel-delay': `${idx * 120}ms` }}>
+            <span className="notebook-skel-line notebook-skel-line--title" style={{ width: w1 }} />
+            <span className="notebook-skel-line notebook-skel-line--sub" style={{ width: w2 }} />
+            <div className="notebook-skeleton-row__foot">
+              <div className="notebook-skeleton-row__meta">
+                <span className="notebook-skel-pill notebook-skel-pill--meta" />
+                <span className="notebook-skel-pill notebook-skel-pill--tag" />
+                <span className="notebook-skel-pill notebook-skel-pill--count" />
+              </div>
+              <span className="notebook-skel-pill notebook-skel-pill--cta" />
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 const MAX_PRACTICE_PICK = 8;
 
 export default function Home({ active = true, rows, loading, open, record, error, filter, selectFilter, subject, selectSubject, payState, onGuideWechat }) {
@@ -242,7 +293,7 @@ export default function Home({ active = true, rows, loading, open, record, error
           <div className="notebook-toolbar">
             <div className="filters" role="group" aria-label={t('订正状态')}>
               {Object.entries(counts).map(([name, count]) => <button key={name} aria-pressed={filter === name}
-                onClick={() => selectFilter(name)}>{t(name)} <b>{loading || error ? '—' : count}</b></button>)}
+                onClick={() => selectFilter(name)}>{t(name)} <b className={loading ? 'is-loading' : undefined}>{loading || error ? '—' : count}</b></button>)}
             </div>
             {rows.length > 0 && <div className="library-order">
             <SubjectFilter subjects={present} value={subject} onChange={selectSubject} />
@@ -297,7 +348,7 @@ export default function Home({ active = true, rows, loading, open, record, error
             )}
           </div>
           {error ? <p className="alert" role="alert">{t(error)}</p> : loading ?
-            <p role="status">{t('正在读取错题本…')}</p> :
+            <NotebookLoadingState /> :
             visible.length ? (
               <QuestionList
                 visible={visible}

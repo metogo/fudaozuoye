@@ -481,7 +481,7 @@ export function LearningChat(props: LearningChatProps) {
             <button
               type="button"
               className="home-core-card home-core-card--sheet home-sheet-beta-entry"
-              disabled={!props.ready}
+              disabled={props.busy}
               onClick={props.onOpenSheetCheck}
             >
               <div className="home-core-card__head">
@@ -492,7 +492,7 @@ export function LearningChat(props: LearningChatProps) {
                     <path d="m9.2 14.4 2 2 4-4.2"/>
                   </svg>
                 </span>
-                <span className="home-core-card__badge">{t("内测")}</span>
+                <span className="home-core-card__badge">Beta</span>
               </div>
               <div className="home-core-card__body">
                 <span className="home-core-card__title">{t("整页批改")}</span>
@@ -647,6 +647,20 @@ function HeaderPayAccountPill({
   const t = useUiText();
   if (!account.authenticated) {
     if (account.loading) {
+      if (account.isWechat) {
+        return (
+          <button
+            type="button"
+            onClick={onOpenProfile}
+            aria-label={t("正在同步会员状态")}
+            title={t("正在同步微信会员状态…")}
+            className="pay-account-pill pay-account-pill--syncing flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-emerald-900/12 bg-white/90 px-2.5 text-[11px] font-medium text-stone-500 whitespace-nowrap transition active:scale-95"
+          >
+            <span className="pay-account-pill__spinner" aria-hidden="true" />
+            <span>{t("同步中…")}</span>
+          </button>
+        );
+      }
       return (
         <button
           type="button"
@@ -738,6 +752,14 @@ function HomeQuotaStrip({ account }: { account: LearningChatPayAccountProps }) {
   const t = useUiText();
   const locale = useUiLocale();
   if (!account.authenticated) {
+    if (account.isWechat && account.loading) {
+      return (
+        <span className="home-quota-syncing inline-flex min-w-0 items-center gap-1.5 truncate text-[11px] font-medium text-stone-500" role="status">
+          <span className="home-quota-syncing__dot" aria-hidden="true" />
+          <span className="truncate">{t("正在同步微信会员状态…")}</span>
+        </span>
+      );
+    }
     return (
       <button
         type="button"

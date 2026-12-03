@@ -19,6 +19,7 @@ import type {
 } from "@/lib/learning/wechat/types";
 
 const UI_CACHE_KEY = "fdzy-wx-ui-cache-v1";
+const UI_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 const defaultCommunity: PrivateCommunityConfig = {
   wechatId: process.env.NEXT_PUBLIC_PRIVATE_COMMUNITY_WECHAT_ID || "",
@@ -30,24 +31,66 @@ const defaultCommunity: PrivateCommunityConfig = {
 interface CachedAccountUi {
   user: WechatUserProfile;
   entitlement: WechatUserEntitlement;
+  cachedAt?: number;
+}
+
+function isEntitlementLikelyExpired(entitlement: WechatUserEntitlement): boolean {
+  if (!entitlement.isMember || entitlement.isLifetime) return false;
+  const expiryIso = entitlement.isPaidMember ? entitlement.membershipExpiresAt : entitlement.trialExpiresAt;
+  if (!expiryIso) return false;
+  const ts = Date.parse(expiryIso);
+  return Number.isFinite(ts) && ts <= Date.now();
+}
+
+function syncCachedVipDomFlag(isVip: boolean): void {
+  if (typeof document === "undefined") return;
+  if (isVip) document.documentElement.setAttribute("data-cached-vip", "1");
+  else document.documentElement.removeAttribute("data-cached-vip");
+}
+
+function parseUiCache(raw: string | null): CachedAccountUi | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as Partial<CachedAccountUi>;
+    if (!parsed?.user?.id || !parsed?.entitlement) return null;
+    if (typeof parsed.cachedAt === "number" && Date.now() - parsed.cachedAt > UI_CACHE_TTL_MS) {
+      return null;
+    }
+    const entitlement = isEntitlementLikelyExpired(parsed.entitlement)
+      ? { ...parsed.entitlement, isMember: false, isPaidMember: false, isTrial: false, trialDaysRemaining: 0 }
+      : parsed.entitlement;
+    return { user: parsed.user, entitlement, cachedAt: parsed.cachedAt };
+  } catch {
+    return null;
+  }
 }
 
 function readUiCache(): CachedAccountUi | null {
   try {
-    const raw = sessionStorage.getItem(UI_CACHE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<CachedAccountUi>;
-    if (!parsed?.user?.id || !parsed?.entitlement) return null;
-    return { user: parsed.user, entitlement: parsed.entitlement };
+    const fromLocal = parseUiCache(localStorage.getItem(UI_CACHE_KEY));
+    if (fromLocal) return fromLocal;
+  } catch {
+    // Fall back to sessionStorage in restricted environments.
+  }
+  try {
+    return parseUiCache(sessionStorage.getItem(UI_CACHE_KEY));
   } catch {
     return null;
   }
 }
 
 function writeUiCache(cache: CachedAccountUi | null): void {
+  const payload = cache ? JSON.stringify({ ...cache, cachedAt: Date.now() }) : null;
+  syncCachedVipDomFlag(Boolean(cache?.entitlement?.isMember && !isEntitlementLikelyExpired(cache.entitlement)));
   try {
-    if (!cache) sessionStorage.removeItem(UI_CACHE_KEY);
-    else sessionStorage.setItem(UI_CACHE_KEY, JSON.stringify(cache));
+    if (!payload) localStorage.removeItem(UI_CACHE_KEY);
+    else localStorage.setItem(UI_CACHE_KEY, payload);
+  } catch {
+    // Ignore storage quota or private mode errors.
+  }
+  try {
+    if (!payload) sessionStorage.removeItem(UI_CACHE_KEY);
+    else sessionStorage.setItem(UI_CACHE_KEY, payload);
   } catch {
     // Ignore storage quota or private mode errors.
   }
@@ -169,7 +212,12 @@ export function useWechatAccount(
           setAuthenticated(true);
           setUser(cached.user);
           setEntitlement(cached.entitlement);
+          syncCachedVipDomFlag(Boolean(cached.entitlement.isMember));
+        } else {
+          syncCachedVipDomFlag(false);
         }
+      } else {
+        syncCachedVipDomFlag(false);
       }
 
       if (typeof window !== "undefined") {
