@@ -58,6 +58,7 @@ import { WechatPaySheet, type PaySheetInitialTab } from "./wechat-pay-sheet";
 import { createOptionalLearningFeature } from "./optional-learning-feature";
 import { resolveSheetCheckBetaEnabled } from "@/lib/browser/sheet-beta";
 import { resolvePracticeBetaEnabled } from "@/lib/browser/practice-beta";
+import { isWechatBrowser, resolveClientAbVariant } from "@/lib/browser/pay-ab";
 import {
   getNextUntutoredSheetItem,
   getSheetFocusItems,
@@ -391,9 +392,34 @@ export function EducationChatApp() {
       mode = "weak-map";
       void loadWeakKnowledgeMapModal().catch(() => {});
     } else {
+      const win = window as unknown as { __fdzyHydrated?: boolean; __fdzyPendingSheet?: boolean };
+      win.__fdzyHydrated = true;
+      if (win.__fdzyPendingSheet) {
+        win.__fdzyPendingSheet = false;
+        const ab = resolveClientAbVariant("pay");
+        const shouldGuide = ab === "pay" && !isWechatBrowser();
+        if (!shouldGuide) void loadSheetCheckModal().catch(() => {});
+        let pendingActive = true;
+        queueMicrotask(() => {
+          if (!pendingActive) return;
+          document.documentElement.removeAttribute("data-direct-launch");
+          if (shouldGuide) {
+            setWechatGuide({
+              open: true,
+              reason: "请在微信中打开小逗号，即可一键快捷登录并享受 5 题免费体验。",
+            });
+          } else {
+            setSheetCheckOpen(true);
+          }
+        });
+        return () => {
+          pendingActive = false;
+        };
+      }
       document.documentElement.removeAttribute("data-direct-launch");
       return;
     }
+    (window as unknown as { __fdzyHydrated?: boolean }).__fdzyHydrated = true;
     let active = true;
     const handoff = () => {
       if (!active) return;

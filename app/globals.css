@@ -76,6 +76,9 @@ html[data-direct-launch]::before {
 html[data-direct-launch="weak-map"]::before {
   background: #f5f7f3;
 }
+html[data-direct-launch="sheet-check"]::before {
+  background: #f7f4ec;
+}
 button, input, textarea, select { font: inherit; }
 button { cursor: pointer; }
 button:disabled { cursor: not-allowed; }
