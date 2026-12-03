@@ -105,12 +105,18 @@ function normalizePracticeSheetRequest(raw) {
     const variationSeed = typeof obj.variationSeed === "number" && Number.isFinite(obj.variationSeed)
         ? Math.max(0, Math.min(9999, Math.round(obj.variationSeed)))
         : undefined;
+    const focusConcepts = Array.isArray(obj.focusConcepts)
+        ? Array.from(new Set(obj.focusConcepts
+            .map((entry) => trimText(entry, 32))
+            .filter((entry) => entry.length >= 2))).slice(0, 4)
+        : undefined;
     return {
         items,
         subject,
         gradeBand,
         difficulty,
         title: trimText(obj.title, 60) || undefined,
+        ...(focusConcepts && focusConcepts.length > 0 ? { focusConcepts } : {}),
         variationSeed,
     };
 }
@@ -181,6 +187,12 @@ function parsePracticeSheetResult(rawInput, request) {
     const subjectName = SUBJECT_LABELS[subject] ?? "全科";
     const gradeName = GRADE_LABELS[gradeBand] ?? "";
     const focusTagSet = new Set();
+    if (Array.isArray(request.focusConcepts)) {
+        for (const concept of request.focusConcepts) {
+            if (concept)
+                focusTagSet.add(concept);
+        }
+    }
     for (const q of questions) {
         if (q.targetTag && q.targetTag !== "同类巩固")
             focusTagSet.add(q.targetTag);

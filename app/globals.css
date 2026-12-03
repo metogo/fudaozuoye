@@ -62,6 +62,20 @@ html.page-scroll-locked body {
   overflow: hidden !important;
   touch-action: none;
 }
+html[data-direct-launch] body {
+  overflow: hidden !important;
+}
+html[data-direct-launch]::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  background: #10251d;
+  pointer-events: auto;
+}
+html[data-direct-launch="weak-map"]::before {
+  background: #f5f7f3;
+}
 button, input, textarea, select { font: inherit; }
 button { cursor: pointer; }
 button:disabled { cursor: not-allowed; }

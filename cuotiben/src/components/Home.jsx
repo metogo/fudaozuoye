@@ -169,6 +169,7 @@ export default function Home({ active = true, rows, loading, open, record, error
   const [selectedIds, setSelectedIds] = useState([]);
   const [difficulty, setDifficulty] = useState('same');
   const [pickWarn, setPickWarn] = useState(false);
+  const [launchingSheet, setLaunchingSheet] = useState(false);
 
   const practiceBeta = (() => {
     try {
@@ -210,7 +211,8 @@ export default function Home({ active = true, rows, loading, open, record, error
   };
 
   const launchCustomPracticeSheet = () => {
-    if (selectedIds.length === 0) return;
+    if (selectedIds.length === 0 || launchingSheet) return;
+    setLaunchingSheet(true);
     try {
       sessionStorage.setItem('fdzy-practice-beta-v1', '1');
       sessionStorage.setItem(
@@ -223,6 +225,12 @@ export default function Home({ active = true, rows, loading, open, record, error
     const base = tutorHomeUrl(payState?.abVariant ?? 'pay');
     const sep = base.includes('?') ? '&' : '?';
     window.location.href = `${base}${sep}practice_notebook=1&auto_start=1`;
+  };
+
+  const openWeakKnowledgeMap = () => {
+    const base = tutorHomeUrl(payState?.abVariant ?? 'pay');
+    const sep = base.includes('?') ? '&' : '?';
+    window.location.href = `${base}${sep}weak_map=1`;
   };
 
   return (
@@ -238,6 +246,22 @@ export default function Home({ active = true, rows, loading, open, record, error
             </div>
             {rows.length > 0 && <div className="library-order">
             <SubjectFilter subjects={present} value={subject} onChange={selectSubject} />
+            <div className="library-order-actions">
+            {!selecting && (
+              <button
+                type="button"
+                className="weak-map-trigger"
+                onClick={openWeakKnowledgeMap}
+              >
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <circle cx="12" cy="5.5" r="2.5"/>
+                  <circle cx="5.5" cy="17.5" r="2.5"/>
+                  <circle cx="18.5" cy="17.5" r="2.5"/>
+                  <path d="M10.6 7.7 6.9 15.2M13.4 7.7l3.7 7.5M8 17.5h8"/>
+                </svg>
+                <span>{t('薄弱图谱')}</span>
+              </button>
+            )}
             {practiceBeta ? (
               <button
                 type="button"
@@ -256,6 +280,7 @@ export default function Home({ active = true, rows, loading, open, record, error
             ) : (
               visible.length > 0 && <small>{t('最近收录在前')}</small>
             )}
+            </div>
             </div>}
             {selecting && (
               <>
@@ -332,12 +357,14 @@ export default function Home({ active = true, rows, loading, open, record, error
             <button
               type="button"
               className="practice-dock__cta"
-              disabled={selectedIds.length === 0}
+              disabled={selectedIds.length === 0 || launchingSheet}
               onClick={launchCustomPracticeSheet}
             >
-              {selectedIds.length > 0
-                ? t('✦ 生成专属巩固卷（{count} 题） →', { count: selectedIds.length })
-                : t('请先在上方勾选要出卷的错题')}
+              {launchingSheet
+                ? t('正在进入全屏出卷台…')
+                : selectedIds.length > 0
+                  ? t('✦ 生成专属巩固卷（{count} 题） →', { count: selectedIds.length })
+                  : t('请先在上方勾选要出卷的错题')}
             </button>
           </div>
         </div>

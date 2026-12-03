@@ -1,6 +1,14 @@
 import type { SheetCheckItem, SheetCheckResult, SheetCheckStatus } from "@/lib/learning/sheet-check";
 import type { PracticeSheetSourceItem } from "@/lib/learning/practice-sheet";
-import type { Subject } from "@/lib/learning/types";
+import type { ConceptMasteryMap, ProblemKnowledgeMap } from "@/lib/learning/knowledge-map";
+import type { LearningSession, Subject } from "@/lib/learning/types";
+import {
+  buildNotebookKnowledgeMeta,
+  extractRecordedErrorTags,
+  sanitizeNotebookKnowledgeMeta,
+  type NotebookKnowledgeMeta,
+  type NotebookProfileSourceItem,
+} from "@/lib/learning/weak-knowledge-profile";
 import { learningApiUrl } from "@/lib/learning/api-url";
 
 export interface SheetCheckSessionState {
@@ -262,6 +270,235 @@ export async function saveSheetItemsToNotebook(
   return { savedIds, addedCount, alreadySavedCount, syncedToCloud };
 }
 
+function stableTutorNotebookId(problemText: string, subject: string): string {
+  const raw = `tutor|${subject.trim().toLowerCase()}|${problemText.replace(/\s+/g, " ").trim()}`;
+  let h1 = 0x811c9dc5;
+  let h2 = 0x1000193;
+  for (let i = 0; i < raw.length; i += 1) {
+    const ch = raw.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 0x01000193) >>> 0;
+    h2 = Math.imul(h2 ^ (ch + i), 0x85ebca6b) >>> 0;
+  }
+  return `tutor-${h1.toString(16).padStart(8, "0")}${h2.toString(16).padStart(8, "0")}`;
+}
+
+/**
+ * Persists a tutored problem along with its knowledge-map weak/stuck concepts and DAG relations
+ * into the Mistake Book (cloud Supabase + local IndexedDB mirror), idempotently updating knowledge tags.
+ */
+export async function saveTutorProblemToNotebook(input: {
+  session: Pick<LearningSession, "problem">;
+  map: ProblemKnowledgeMap;
+  mastery: ConceptMasteryMap;
+  stuckIds?: ReadonlySet<string>;
+  imageUrl?: string | null;
+}): Promise<{ id: string; alreadyExisted: boolean; syncedToCloud: boolean; weakCount: number }> {
+  const questionText = (input.session.problem.text || "").trim();
+  if (questionText.length < 2) {
+    throw new Error("题目内容不完整，暂无法收入错题本。");
+  }
+  const subjectKey = input.session.problem.subject || "math";
+  const subjectLabel = SUBJECT_TO_NOTEBOOK[subjectKey] ?? "综合";
+  const recordId = stableTutorNotebookId(questionText, subjectKey);
+  const knowledge = buildNotebookKnowledgeMeta(input.map, input.mastery, input.stuckIds);
+  const weakList = (knowledge?.concepts ?? []).filter(
+    (c) => c.mastery === "weak" || (c.isStuckPoint && c.mastery !== "mastered"),
+  );
+  const rootTitle = knowledge?.rootTitle || input.map.nodes.find((n) => n.id === input.map.rootId)?.title || "核心考点";
+  const primaryFocus = weakList[0]?.title || rootTitle;
+  const tagPrefix = weakList.length > 0
+    ? weakList.slice(0, 2).map((c) => `【${c.title}】`).join("")
+    : `【${rootTitle}】`;
+  const reasonNote = weakList[0]?.stuckReason || `围绕「${primaryFocus}」整理了 ${input.map.nodes.length} 个关联知识点。`;
+  const hint = `易错点：${primaryFocus}`;
+  const steps = input.map.nodes
+    .slice(0, 4)
+    .map((node, idx) => `${idx + 1}. ${node.title}${node.stuckReason ? `（${node.stuckReason}）` : ""}`);
+  const check = `遮住提示独立重做本题，重点核对「${primaryFocus}」。`;
+  const now = Date.now();
+  const cosImageUrl = typeof input.imageUrl === "string" && /^https?:\/\//i.test(input.imageUrl.trim())
+    ? input.imageUrl.trim()
+    : "";
+
+  const record = {
+    id: recordId,
+    date: now,
+    q: questionText,
+    child: (input.session.problem.childWork || "").trim() || "未作答",
+    teacher: `${tagPrefix} ${reasonNote}`.trim(),
+    subject: subjectLabel,
+    source: "知识图谱",
+    img: cosImageUrl,
+    attempts: [],
+    lesson: {
+      hint,
+      steps: steps.length > 0 ? steps : [`梳理「${primaryFocus}」并在本题中分步套用。`],
+      check,
+      provider: "doubao",
+      modelId: "knowledge-map",
+      ...(knowledge ? { knowledge } : {}),
+    },
+  };
+
+  let syncedToCloud = false;
+  if (typeof fetch === "function") {
+    try {
+      const res = await fetch(learningApiUrl("/notebook/items"), {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        signal: AbortSignal.timeout(12_000),
+        body: JSON.stringify({ item: record, mode: "upsert" }),
+      });
+      if (res.ok) syncedToCloud = true;
+    } catch {
+      // Fault-isolated: continue writing local mirror if offline or guest.
+    }
+  }
+
+  let alreadyExisted = false;
+  if (typeof indexedDB !== "undefined") {
+    const db = await openNotebookDb();
+    try {
+      const tx = db.transaction(["questions", "list"], "readwrite");
+      const committed = new Promise<void>((resolve, reject) => {
+        tx.oncomplete = () => resolve();
+        tx.onabort = () => reject(tx.error ?? new Error("错题本写入中断，请重试。"));
+      });
+      const questionsStore = tx.objectStore("questions");
+      const listStore = tx.objectStore("list");
+      const existing = await idbRead<Record<string, unknown> | undefined>(questionsStore.get(recordId));
+      alreadyExisted = Boolean(existing);
+      const mergedRecord = existing
+        ? {
+            ...existing,
+            teacher: record.teacher,
+            lesson: {
+              ...(typeof existing.lesson === "object" && existing.lesson ? existing.lesson : record.lesson),
+              ...(knowledge ? { knowledge } : {}),
+            },
+          }
+        : record;
+      const existingList = await idbRead<Record<string, unknown> | undefined>(listStore.get(recordId));
+      const mergedList = existingList
+        ? { ...existingList, subject: subjectLabel }
+        : {
+            id: record.id,
+            date: record.date,
+            q: Array.from(record.q).slice(0, 180).join(""),
+            source: record.source,
+            subject: record.subject,
+            isCorrected: false,
+            mistakeCount: 1,
+            ...(record.img ? { img: record.img } : {}),
+          };
+      await Promise.all([
+        idbRead(questionsStore.put(mergedRecord)),
+        idbRead(listStore.put(mergedList)),
+      ]);
+      await committed;
+    } finally {
+      db.close();
+    }
+  } else if (!syncedToCloud) {
+    throw new Error("当前浏览器暂不支持本地错题本存储。");
+  }
+
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event("bookchange"));
+    if ("BroadcastChannel" in window) {
+      try {
+        const ch = new BroadcastChannel("shiti-book");
+        ch.postMessage("refresh");
+        ch.close();
+      } catch {
+        // Ignore restricted WebViews.
+      }
+    }
+  }
+
+  return { id: recordId, alreadyExisted, syncedToCloud, weakCount: weakList.length };
+}
+
+/**
+ * Reads all mistake book items (cloud first when signed in, falling back to local IndexedDB)
+ * for personal weak-knowledge map aggregation. Strictly read-only, bounded timeout, fault-isolated.
+ */
+export async function readAllNotebookProfileItems(
+  timeoutMs = 3500,
+): Promise<{ items: NotebookProfileSourceItem[]; source: "cloud" | "local" | "empty" }> {
+  if (typeof fetch === "function") {
+    try {
+      const res = await fetch(`${learningApiUrl("/notebook/items")}?full=1`, {
+        method: "GET",
+        credentials: "include",
+        cache: "no-store",
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      if (res.ok) {
+        const data = (await res.json().catch(() => null)) as {
+          ok?: boolean;
+          items?: NotebookProfileSourceItem[];
+        } | null;
+        if (data?.ok && Array.isArray(data.items)) {
+          return {
+            items: data.items,
+            source: data.items.length > 0 ? "cloud" : "empty",
+          };
+        }
+      }
+    } catch {
+      // Fall back to local IndexedDB.
+    }
+  }
+
+  if (typeof indexedDB === "undefined") return { items: [], source: "empty" };
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const work = (async () => {
+      const db = await openNotebookDb();
+      try {
+        if (!db.objectStoreNames.contains("list")) return [] as NotebookProfileSourceItem[];
+        const tx = db.transaction(["list", "questions"], "readonly");
+        const listRows = await idbRead<
+          Array<{ id: string; date?: number; q?: string; subject?: string; source?: string; isCorrected?: boolean; mistakeCount?: number }>
+        >(tx.objectStore("list").getAll());
+        const detailRows = db.objectStoreNames.contains("questions")
+          ? await idbRead<NotebookProfileSourceItem[]>(tx.objectStore("questions").getAll())
+          : [];
+        const detailMap = new Map(detailRows.map((row) => [row.id, row]));
+        return listRows.map((row) => {
+          const detail = detailMap.get(row.id);
+          return {
+            id: row.id,
+            date: detail?.date ?? row.date ?? Date.now(),
+            q: detail?.q ?? row.q ?? "",
+            child: detail?.child ?? "",
+            teacher: detail?.teacher ?? "",
+            subject: detail?.subject ?? row.subject ?? "unknown",
+            source: detail?.source ?? row.source ?? "",
+            isCorrected: row.isCorrected,
+            mistakeCount: row.mistakeCount,
+            attempts: detail?.attempts ?? [],
+            lesson: detail?.lesson,
+          };
+        });
+      } finally {
+        db.close();
+      }
+    })();
+    const timeout = new Promise<NotebookProfileSourceItem[]>((resolve) => {
+      timer = setTimeout(() => resolve([]), timeoutMs);
+    });
+    const items = await Promise.race([work, timeout]);
+    return { items, source: items.length > 0 ? "local" : "empty" };
+  } catch {
+    return { items: [], source: "empty" };
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
 const NOTEBOOK_TO_SUBJECT: Record<string, Subject | "mixed"> = {
   数学: "math",
   物理: "physics",
@@ -308,6 +545,7 @@ export async function readNotebookPracticeItems(
             teacher?: string;
             subject?: string;
             attempts?: Array<{ correct?: boolean }>;
+            lesson?: { hint?: string; knowledge?: NotebookKnowledgeMeta };
           }>;
         } | null;
         if (data?.ok && Array.isArray(data.items) && data.items.length > 0) {
@@ -329,13 +567,17 @@ export async function readNotebookPracticeItems(
             const stem = (row.q || "").trim();
             if (stem.length < 2) continue;
             const teacher = (row.teacher || "").trim();
-            const tagMatch = /【([^】]{2,14})】/.exec(teacher);
+            const knowledge = sanitizeNotebookKnowledgeMeta(row.lesson?.knowledge);
+            const weakTitle = knowledge?.concepts.find(
+              (c) => c.mastery === "weak" || (c.isStuckPoint && c.mastery !== "mastered"),
+            )?.title;
+            const recordedTag = extractRecordedErrorTags({ teacher, lesson: row.lesson })[0];
             const subLabel = row.subject || "";
             out.push({
               id: row.id,
               questionText: stem,
               studentAnswer: (row.child || "").trim() || undefined,
-              errorTag: tagMatch?.[1] || undefined,
+              errorTag: weakTitle || recordedTag || undefined,
               reason: teacher || undefined,
               subject: NOTEBOOK_TO_SUBJECT[subLabel] ?? "math",
             });

@@ -15,6 +15,8 @@ export const viewport: Viewport = {
   themeColor: "#fdfdfd",
 };
 
+const DIRECT_LAUNCH_BOOT_SCRIPT = `(function(){try{var p=new URLSearchParams(location.search);if(p.get("practice_notebook")==="1"||p.get("practice_demo")==="1"){document.documentElement.setAttribute("data-direct-launch","practice");}else if(p.get("weak_map")==="1"){document.documentElement.setAttribute("data-direct-launch","weak-map");}}catch(e){}})();`;
+
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  return <html lang="zh-CN" suppressHydrationWarning><body className="apple-ui" suppressHydrationWarning>{children}</body></html>;
+  return <html lang="zh-CN" suppressHydrationWarning><head><script dangerouslySetInnerHTML={{ __html: DIRECT_LAUNCH_BOOT_SCRIPT }}/></head><body className="apple-ui" suppressHydrationWarning>{children}</body></html>;
 }

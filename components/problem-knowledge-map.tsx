@@ -21,6 +21,7 @@ import { KnowledgeMapActivity } from "./knowledge-map-activity";
 import { KnowledgeExplanation } from "./knowledge-explanation";
 import { useKnowledgeMapCamera } from "./use-knowledge-map-camera";
 import { KnowledgeMapPathView } from "./knowledge-map-path-view";
+import { saveTutorProblemToNotebook } from "@/lib/browser/sheet-notebook-bridge";
 
 const noDelete = null;
 const proOptions = { hideAttribution: true };
@@ -118,8 +119,34 @@ function MapCanvas({
   askDisabled: boolean;
 }) {
   const t = useUiText();
-  const { save, complete, plan, error, retry, storageNotice: notice, snapshot, mastery, stuckIds, setConceptMastery } = generation;
+  const { save, complete, plan, error, retry, storageNotice: notice, snapshot, mastery, stuckIds, weakConcepts, setConceptMastery } = generation;
   const { stateToken, key: cacheKey } = snapshot;
+  const [announcement, setAnnouncement] = useState("");
+  const [notebookState, setNotebookState] = useState<"idle" | "saving" | "saved" | "error">("idle");
+  const [notebookFeedback, setNotebookFeedback] = useState("");
+  const saveToNotebook = useCallback(async () => {
+    if (!generation.map || !generation.map.nodes.length || notebookState === "saving") return;
+    setNotebookState("saving");
+    setNotebookFeedback("");
+    try {
+      const res = await saveTutorProblemToNotebook({
+        session: snapshot.session,
+        map: generation.map,
+        mastery,
+        stuckIds,
+      });
+      setNotebookState("saved");
+      setNotebookFeedback(
+        res.weakCount > 0
+          ? t("已连同 {count} 个薄弱知识点收入错题本", { count: res.weakCount })
+          : t("已收入错题本，可在薄弱图谱中统一复盘"),
+      );
+      setAnnouncement("已收入错题本");
+    } catch {
+      setNotebookState("error");
+      setNotebookFeedback(t("收入错题本失败，请稍后重试"));
+    }
+  }, [generation.map, notebookState, snapshot.session, mastery, stuckIds, t]);
   const [touchNarrow, setTouchNarrow] = useState(detectTouchNarrow);
   useEffect(() => {
     const update = () => setTouchNarrow(detectTouchNarrow());
@@ -140,7 +167,6 @@ function MapCanvas({
   const setSelected = useCallback((id: string | null) => { interacted.current = true; setSelection({ id }); }, []);
   const [flow, setFlow] = useState<ReactFlowInstance<ConceptNode> | null>(null);
   const [zoom, setZoom] = useState(100);
-  const [announcement, setAnnouncement] = useState("");
   const positionsRef = useRef(positions);
   const placed = useMemo(() => ({ ...arrangeConcepts(map), ...slots, ...positions }), [map, slots, positions]);
   useEffect(() => { positionsRef.current = placed; }, [placed]);
@@ -232,6 +258,27 @@ function MapCanvas({
       <div className={styles.hint}>{t(touchNarrow ? "点卡片看详解 · 拖空白移动 · 双指缩放" : "拖节点排布 · 拖空白移动 · 双指缩放")}</div>
     </div> : <KnowledgeMapPathView map={map} selected={selected} mastery={mastery} stuckIds={stuckIds} complete={complete} rootPreview={rootPreview} onSelect={setSelected}/>}
     {focus && <KnowledgeDetailSheet key={focus.id} title={focus.title} onClose={() => setSelected(null)}><KnowledgeExplanation key={`${cacheKey}:${focus.id}`} focus={focus} map={map} stateToken={stateToken} cacheKey={cacheKey} partial={!complete} mastery={mastery[focus.id] ?? "unseen"} isStuckPoint={stuckIds.has(focus.id)} onMasteryChange={nextStatus => { setConceptMastery(focus.id, nextStatus); setAnnouncement(nextStatus === "mastered" ? `已点亮“${focus.title}”过关状态` : nextStatus === "weak" ? `已将“${focus.title}”标记为薄弱` : `已重置“${focus.title}”标记`); }} onAskConcept={onAskConcept} askDisabled={askDisabled}/>{focus.evidence && <blockquote><small>{t("对应本题条件")}</small><RichLearningText text={focus.evidence}/></blockquote>}{map.edges.filter(e => e.from === focus.id || e.to === focus.id).map(e => <div className={styles.relation} key={`${e.from}:${e.to}`}><p><strong>{map.nodes.find(n => n.id === e.from)?.title}</strong> → <strong>{map.nodes.find(n => n.id === e.to)?.title}</strong></p><span>{t(relationLabel[e.kind])}</span><RichLearningText text={e.reason}/></div>)}</KnowledgeDetailSheet>}
-    <footer className={styles.footer}>{notice ? t(notice) : t("每次进入自动整理 · 浏览图谱不改变学习进度")}<span>{t("AI 整理，请结合原题理解")}</span></footer><p role="status" className={styles.sr}>{t(announcement)}</p>
+    <footer className={styles.footer}>
+      <div className={styles.footerMain}>
+        {notebookFeedback ? <strong>{notebookFeedback}</strong> : <span>{notice ? t(notice) : t("每次进入自动整理 · 浏览图谱不改变学习进度")}</span>}
+        <span>{t("AI 整理，请结合原题理解")}</span>
+      </div>
+      {generation.map && generation.map.nodes.length > 0 && (
+        <button
+          type="button"
+          className={`knowledge-map-save-notebook ${styles.saveNotebookBtn} ${notebookState === "saved" ? styles.saveNotebookBtnDone : ""}`}
+          disabled={notebookState === "saving"}
+          onClick={() => void saveToNotebook()}
+        >
+          {notebookState === "saving"
+            ? t("正在收入…")
+            : notebookState === "saved"
+              ? t("已收入错题本 ✓")
+              : weakConcepts.length > 0
+                ? t("带 {count} 个薄弱点入错题本", { count: weakConcepts.length })
+                : t("收入错题本")}
+        </button>
+      )}
+    </footer><p role="status" className={styles.sr}>{t(announcement)}</p>
   </div>;
 }

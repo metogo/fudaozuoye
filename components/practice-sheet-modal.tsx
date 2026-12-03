@@ -31,6 +31,10 @@ export interface PracticeSheetModalProps {
   subject?: Subject | "mixed";
   gradeBand?: GradeBand;
   initialDifficulty?: PracticeSheetDifficulty;
+  /** Optional targeted sheet title (e.g. from Personal Weak Knowledge Map). */
+  customTitle?: string;
+  /** Optional targeted weak concept names to focus variant questions on. */
+  focusConcepts?: string[];
   /** If true, start full-screen drafting immediately on open; otherwise show quick picker first. */
   autoStart?: boolean;
   reasoningLevel?: ReasoningLevel;
@@ -73,6 +77,8 @@ export function PracticeSheetModal({
   subject = "math",
   gradeBand = "primary",
   initialDifficulty = "same",
+  customTitle,
+  focusConcepts,
   autoStart = true,
   reasoningLevel = "light",
   onClose,
@@ -213,6 +219,8 @@ export function PracticeSheetModal({
             subject,
             gradeBand,
             difficulty: useDifficulty,
+            ...(customTitle ? { title: customTitle } : {}),
+            ...(focusConcepts && focusConcepts.length > 0 ? { focusConcepts } : {}),
             variationSeed: useSeed,
             reasoningLevel,
           }),
@@ -272,7 +280,7 @@ export function PracticeSheetModal({
         setPhase("error");
       }
     },
-    [activeSourceItems, difficulty, gradeBand, reasoningLevel, subject, variationSeed],
+    [activeSourceItems, customTitle, difficulty, focusConcepts, gradeBand, reasoningLevel, subject, variationSeed],
   );
 
   // Auto-start drafting on mount if requested (StrictMode-safe: mark started only when callback fires)

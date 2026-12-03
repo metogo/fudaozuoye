@@ -22,6 +22,8 @@ export interface PracticeSheetRequestPayload {
   gradeBand?: GradeBand;
   difficulty?: PracticeSheetDifficulty;
   title?: string;
+  /** Optional targeted weak knowledge concepts (from Personal Weak Knowledge Map) to emphasize. */
+  focusConcepts?: string[];
   /** Optional variation seed so clicking "换一套新题" generates distinct numbers/contexts. */
   variationSeed?: number;
 }
@@ -174,6 +176,15 @@ export function normalizePracticeSheetRequest(raw: unknown): PracticeSheetReques
   const variationSeed = typeof obj.variationSeed === "number" && Number.isFinite(obj.variationSeed)
     ? Math.max(0, Math.min(9999, Math.round(obj.variationSeed)))
     : undefined;
+  const focusConcepts = Array.isArray(obj.focusConcepts)
+    ? Array.from(
+        new Set(
+          obj.focusConcepts
+            .map((entry) => trimText(entry, 32))
+            .filter((entry) => entry.length >= 2),
+        ),
+      ).slice(0, 4)
+    : undefined;
 
   return {
     items,
@@ -181,6 +192,7 @@ export function normalizePracticeSheetRequest(raw: unknown): PracticeSheetReques
     gradeBand,
     difficulty,
     title: trimText(obj.title, 60) || undefined,
+    ...(focusConcepts && focusConcepts.length > 0 ? { focusConcepts } : {}),
     variationSeed,
   };
 }
@@ -260,6 +272,11 @@ export function parsePracticeSheetResult(
   const gradeName = GRADE_LABELS[gradeBand] ?? "";
 
   const focusTagSet = new Set<string>();
+  if (Array.isArray(request.focusConcepts)) {
+    for (const concept of request.focusConcepts) {
+      if (concept) focusTagSet.add(concept);
+    }
+  }
   for (const q of questions) {
     if (q.targetTag && q.targetTag !== "同类巩固") focusTagSet.add(q.targetTag);
   }

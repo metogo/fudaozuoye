@@ -37,6 +37,7 @@ export interface PersonalCenterModalProps {
   onStartLogin: (autoAction?: string) => void;
   onOpenPaywall: () => void;
   onOpenWechatGuide: () => void;
+  onOpenWeakMap?: () => void;
   onLogout: () => Promise<void>;
 }
 
@@ -56,6 +57,7 @@ export function PersonalCenterModal({
   onStartLogin,
   onOpenPaywall,
   onOpenWechatGuide,
+  onOpenWeakMap,
   onLogout,
 }: PersonalCenterModalProps) {
   const t = useUiText();
@@ -324,6 +326,23 @@ export function PersonalCenterModal({
                     </div>
                     <ChevronIcon className="h-4 w-4 shrink-0 text-stone-400" />
                   </a>
+
+                  {onOpenWeakMap && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onOpenWeakMap();
+                      }}
+                      className="flex min-h-14 w-full items-center justify-between gap-3 px-4 py-3 text-left transition hover:bg-stone-50"
+                    >
+                      <div>
+                        <p className="text-sm font-bold text-stone-900">{t("个人高频薄弱知识图谱")}</p>
+                        <p className="mt-0.5 text-[11px] text-stone-500">{t("跨题汇总高频失分点，按薄弱节点一键生成周末巩固卷")}</p>
+                      </div>
+                      <ChevronIcon className="h-4 w-4 shrink-0 text-stone-400" />
+                    </button>
+                  )}
 
                   {authenticated && (
                     <button

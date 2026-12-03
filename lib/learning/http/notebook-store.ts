@@ -6,6 +6,10 @@ import {
   type CosUploadResult,
 } from "../photo-archive";
 import { assertContentLength, assertRateLimit, assertSameOrigin } from "../request-guards";
+import {
+  sanitizeNotebookKnowledgeMeta,
+  type NotebookKnowledgeMeta,
+} from "../weak-knowledge-profile";
 import { isSupabaseConfigured } from "../wechat/config";
 import { resolveWechatSession } from "../wechat/oauth";
 import { supabaseInsert, supabaseSelect, supabaseUpdate } from "../wechat/supabase";
@@ -39,6 +43,8 @@ export interface NotebookLessonRecord {
   answer?: string;
   provider: string;
   modelId: string;
+  /** Optional knowledge-map concepts & relations persisted inside lesson JSONB for P2 weak-map aggregation. */
+  knowledge?: NotebookKnowledgeMeta;
 }
 
 export interface NotebookQuestionPayload {
@@ -154,11 +160,13 @@ function sanitizeLesson(raw: unknown): NotebookLessonRecord | null {
   const modelId = cleanString(obj.modelId, 120) || "doubao-notebook";
   if (!hint || steps.length === 0 || !check) return null;
   const answer = typeof obj.answer === "string" && obj.answer.trim() ? obj.answer.trim().slice(0, 4000) : undefined;
+  const knowledge = sanitizeNotebookKnowledgeMeta(obj.knowledge);
   return {
     hint,
     steps,
     check,
     ...(answer ? { answer } : {}),
+    ...(knowledge ? { knowledge } : {}),
     provider,
     modelId,
   };

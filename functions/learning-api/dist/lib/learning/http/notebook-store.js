@@ -6,6 +6,7 @@ const node_crypto_1 = require("node:crypto");
 const errors_1 = require("../errors");
 const photo_archive_1 = require("../photo-archive");
 const request_guards_1 = require("../request-guards");
+const weak_knowledge_profile_1 = require("../weak-knowledge-profile");
 const config_1 = require("../wechat/config");
 const oauth_1 = require("../wechat/oauth");
 const supabase_1 = require("../wechat/supabase");
@@ -88,11 +89,13 @@ function sanitizeLesson(raw) {
     if (!hint || steps.length === 0 || !check)
         return null;
     const answer = typeof obj.answer === "string" && obj.answer.trim() ? obj.answer.trim().slice(0, 4000) : undefined;
+    const knowledge = (0, weak_knowledge_profile_1.sanitizeNotebookKnowledgeMeta)(obj.knowledge);
     return {
         hint,
         steps,
         check,
         ...(answer ? { answer } : {}),
+        ...(knowledge ? { knowledge } : {}),
         provider,
         modelId,
     };

@@ -37,8 +37,12 @@ function buildPracticeSheetUserPrompt(payload) {
     const seedLine = payload.variationSeed
         ? `请使用全新的数字与生活情境出题（变式批次 #${payload.variationSeed}，不要与常规示例重复）。`
         : "";
+    const focusConceptLine = payload.focusConcepts?.length
+        ? `本次为薄弱知识点专项巩固卷，请紧扣以下薄弱知识点命题，并在每道题的 tg 字段标出对应薄弱知识点：${payload.focusConcepts.map((c) => `「${c}」`).join("、")}。`
+        : "";
     return [
         difficultyHint,
+        focusConceptLine,
         seedLine,
         "以下是需要针对性巩固的错题清单：",
         sourceSummary,

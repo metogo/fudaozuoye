@@ -96,6 +96,8 @@ export const englishCopy = {
   '再次订正': 'Fix again',
   '退出选题': 'Cancel',
   '选题出卷': 'Build sheet',
+  '薄弱图谱': 'Weak map',
+  '正在进入全屏出卷台…': 'Opening practice sheet…',
   '最近收录在前': 'Newest first',
   '勾选 1–{max} 道错题自定义出卷，支持切换学科跨科选':
     'Select 1–{max} problems to build a practice sheet (you can mix subjects)',

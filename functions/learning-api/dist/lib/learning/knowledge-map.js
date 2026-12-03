@@ -7,6 +7,10 @@ exports.mapEvidence = mapEvidence;
 exports.visibleConceptIds = visibleConceptIds;
 exports.arrangeConcepts = arrangeConcepts;
 exports.parseMapPositions = parseMapPositions;
+exports.parseConceptMastery = parseConceptMastery;
+exports.buildKnowledgeLearningPath = buildKnowledgeLearningPath;
+exports.resolveStuckNodeIds = resolveStuckNodeIds;
+exports.collectWeakKnowledgeNodes = collectWeakKnowledgeNodes;
 const evidence_segments_1 = require("./evidence-segments");
 const formula_integrity_1 = require("./formula-integrity");
 const presentation_1 = require("./presentation");
@@ -45,7 +49,28 @@ function parseKnowledgeMap(value, evidenceSource, partial = false) {
         (0, formula_integrity_1.assertFormulaIntegrity)(evidence);
         if (evidence.length > evidence_segments_1.MAX_EVIDENCE_LENGTH || (evidence && !compact(evidenceSource).includes(compact(evidence))))
             throw new Error("知识点引用未对应本题原文");
-        return { id, title: clean(n.title, 30), summary: raw.overviewOnly === true ? "" : clean(n.summary, 360), application: raw.overviewOnly === true ? "" : clean(n.application, 360), evidence };
+        const isStuckPoint = n.isStuckPoint === true ? true : undefined;
+        let stuckReason;
+        if (isStuckPoint && typeof n.stuckReason === "string" && n.stuckReason.trim()) {
+            const trimmedReason = n.stuckReason.trim().slice(0, 80);
+            try {
+                (0, formula_integrity_1.assertFormulaIntegrity)(trimmedReason);
+                (0, presentation_1.assertBalancedLearningMarkup)(trimmedReason, "卡点说明");
+                stuckReason = trimmedReason;
+            }
+            catch {
+                stuckReason = undefined;
+            }
+        }
+        return {
+            id,
+            title: clean(n.title, 30),
+            summary: raw.overviewOnly === true ? "" : clean(n.summary, 360),
+            application: raw.overviewOnly === true ? "" : clean(n.application, 360),
+            evidence,
+            ...(isStuckPoint ? { isStuckPoint: true } : {}),
+            ...(stuckReason ? { stuckReason } : {}),
+        };
     });
     const ids = new Set(nodes.map(n => n.id));
     if (ids.size !== nodes.length || new Set(nodes.map(n => n.title)).size !== nodes.length)
@@ -123,6 +148,119 @@ function parseMapPositions(value, map) {
         const p = value[n.id];
         if (p && Number.isFinite(p.x) && Number.isFinite(p.y) && Math.abs(p.x) < 100000 && Math.abs(p.y) < 100000)
             result[n.id] = { x: p.x, y: p.y };
+    }
+    return result;
+}
+function parseConceptMastery(value, map) {
+    if (!value || typeof value !== "object" || Array.isArray(value))
+        return {};
+    const validIds = new Set(map.nodes.map(n => n.id));
+    const result = {};
+    for (const [id, status] of Object.entries(value)) {
+        if (!validIds.has(id))
+            continue;
+        if (status === "mastered" || status === "weak" || status === "unseen") {
+            if (status !== "unseen")
+                result[id] = status;
+        }
+    }
+    return result;
+}
+/**
+ * Computes bottom-up learning stages (foundations first -> core problem concept last)
+ * so narrow mobile screens can present a linear step-by-step path view.
+ */
+function buildKnowledgeLearningPath(map) {
+    if (!map.nodes.length)
+        return [];
+    const ranks = new Map([[map.rootId, 0]]);
+    for (let i = 0; i < map.nodes.length; i++) {
+        for (const e of map.edges) {
+            const rank = ranks.get(e.from);
+            if (rank !== undefined)
+                ranks.set(e.to, Math.max(ranks.get(e.to) ?? 0, rank + 1));
+        }
+    }
+    const byId = new Map(map.nodes.map(n => [n.id, n]));
+    const distinctRanks = [...new Set(map.nodes.map(n => ranks.get(n.id) ?? 0))].sort((a, b) => b - a);
+    return distinctRanks.map((rank, index) => {
+        const nodes = map.nodes.filter(n => (ranks.get(n.id) ?? 0) === rank);
+        const supportsByNodeId = {};
+        for (const node of nodes) {
+            supportsByNodeId[node.id] = map.edges
+                .filter(e => e.to === node.id)
+                .map(e => ({
+                parentId: e.from,
+                parentTitle: byId.get(e.from)?.title ?? "",
+                kind: e.kind,
+                reason: e.reason,
+            }))
+                .filter(item => item.parentTitle);
+        }
+        return {
+            stepNumber: index + 1,
+            rank,
+            isCore: rank === 0,
+            nodes,
+            supportsByNodeId,
+        };
+    });
+}
+/**
+ * Conservatively identifies stuck concept IDs from explicit model markers or session
+ * diagnostic nodes when genuine stuck evidence exists. Never invents stuck points.
+ */
+function resolveStuckNodeIds(map, session) {
+    const stuck = new Set();
+    for (const node of map.nodes) {
+        if (node.isStuckPoint)
+            stuck.add(node.id);
+    }
+    if (stuck.size > 0 || !session)
+        return stuck;
+    const sessionNodes = Array.isArray(session.nodes) ? session.nodes : [];
+    const strugglingSessionNodes = sessionNodes.filter(n => n.kind === "concept" && (n.state === "unknown" || n.state === "needs_help" || n.diagnosticEvidenceSource === "child_work"));
+    if (!strugglingSessionNodes.length)
+        return stuck;
+    const norm = (text) => text.replace(/[\s，。、；：！？（）()\-·]/g, "").toLowerCase();
+    for (const sNode of strugglingSessionNodes) {
+        const target = norm(sNode.title || "");
+        if (target.length < 2)
+            continue;
+        for (const mNode of map.nodes) {
+            const candidate = norm(mNode.title);
+            if (candidate.length >= 2 && (candidate.includes(target) || target.includes(candidate))) {
+                stuck.add(mNode.id);
+                if (stuck.size >= 2)
+                    return stuck;
+            }
+        }
+    }
+    return stuck;
+}
+/**
+ * Extracts weak / unresolved stuck concepts for the current problem.
+ * Used both for in-map progress pills and as the P2 handoff contract to the error notebook.
+ */
+function collectWeakKnowledgeNodes(map, mastery, stuckIds) {
+    const effectiveStuck = stuckIds ?? new Set(map.nodes.filter(n => n.isStuckPoint).map(n => n.id));
+    const result = [];
+    for (const node of map.nodes) {
+        const status = mastery[node.id] ?? "unseen";
+        const isStuck = effectiveStuck.has(node.id);
+        if (status === "mastered")
+            continue;
+        if (status === "weak" || isStuck) {
+            result.push({
+                id: node.id,
+                title: node.title,
+                evidence: node.evidence,
+                isStuckPoint: isStuck,
+                ...(node.stuckReason ? { stuckReason: node.stuckReason } : {}),
+                mastery: status,
+                source: status === "weak" && isStuck ? "both" : status === "weak" ? "marked_weak" : "stuck",
+            });
+        }
     }
     return result;
 }

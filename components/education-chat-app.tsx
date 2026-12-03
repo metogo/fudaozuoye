@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type ComponentProps } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentProps } from "react";
 import dynamic from "next/dynamic";
 import { readSseResponse } from "@/lib/learning/client-sse";
 import { isOptionalPracticeTurn, turnIdleTimeout } from "@/lib/learning/turn-recovery";
@@ -81,6 +81,9 @@ const loadPracticeSheetModal = () =>
 const loadPersonalCenterModal = () =>
   import("./personal-center-modal").then((module) => ({ default: module.PersonalCenterModal }));
 
+const loadWeakKnowledgeMapModal = () =>
+  import("./weak-knowledge-map-modal").then((module) => ({ default: module.WeakKnowledgeMapModal }));
+
 const PRACTICE_DEMO_ITEMS: PracticeSheetSourceItem[] = [
   {
     id: "demo-1",
@@ -160,6 +163,12 @@ const PersonalCenterModal = createOptionalLearningFeature<ComponentProps<typeof 
   loadPersonalCenterModal,
   "个人中心",
   <OptionalLoadingOverlay label="正在打开个人中心…" />,
+);
+
+const WeakKnowledgeMapModal = createOptionalLearningFeature<ComponentProps<typeof import("./weak-knowledge-map-modal").WeakKnowledgeMapModal>>(
+  loadWeakKnowledgeMapModal,
+  "个人高频薄弱知识图谱",
+  <OptionalLoadingOverlay label="正在打开薄弱知识图谱…" />,
 );
 
 const SheetCheckModal = createOptionalLearningFeature<ComponentProps<typeof import("./sheet-check-modal").SheetCheckModal>>(
@@ -280,28 +289,168 @@ export function EducationChatApp() {
     [],
   );
   const [sheetSession, setSheetSession] = useState<SheetCheckSessionState | null>(null);
+  const [weakMapOpen, setWeakMapOpen] = useState(false);
+  const [directLaunchOverlay, setDirectLaunchOverlay] = useState<"practice" | "weak-map" | null>(null);
   const [practiceSheetState, setPracticeSheetState] = useState<{
     items: PracticeSheetSourceItem[];
     initialSelectedIds?: string[];
     subject: Subject | "mixed";
     gradeBand: GradeBand;
     initialDifficulty: PracticeSheetDifficulty;
+    customTitle?: string;
+    focusConcepts?: string[];
     autoStart: boolean;
   } | null>(null);
   const practiceUrlHandledRef = useRef(false);
+  const prefetchedNotebookRef = useRef<{
+    pickedIds?: string[];
+    pickedDifficulty: PracticeSheetDifficulty;
+    customTitle?: string;
+    focusConcepts?: string[];
+    autoStart: boolean;
+    promise: Promise<PracticeSheetSourceItem[]>;
+  } | null>(null);
+
+  const clearDirectLaunchChrome = useCallback((stripParams = true) => {
+    setDirectLaunchOverlay(null);
+    if (typeof document !== "undefined") {
+      document.documentElement.removeAttribute("data-direct-launch");
+    }
+    if (stripParams && typeof window !== "undefined") {
+      try {
+        const url = new URL(window.location.href);
+        let changed = false;
+        for (const key of ["practice_notebook", "practice_demo", "auto_start", "weak_map"]) {
+          if (url.searchParams.has(key)) {
+            url.searchParams.delete(key);
+            changed = true;
+          }
+        }
+        if (changed) {
+          window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
+        }
+      } catch {
+        // Non-fatal in restricted WebViews.
+      }
+    }
+  }, []);
+
+  // Immediately cover the home view before first paint & start parallel prefetching when launched
+  // directly from /cuotiben/ ("选题出卷" / "薄弱图谱") or ?practice_demo=1, eliminating any flash of home.
+  useLayoutEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    let mode: "practice" | "weak-map" | null = null;
+    if (params.get("practice_notebook") === "1") {
+      mode = "practice";
+      void loadPracticeSheetModal().catch(() => {});
+      if (!prefetchedNotebookRef.current) {
+        let pickedIds: string[] | undefined;
+        let pickedDifficulty: PracticeSheetDifficulty = "same";
+        let customTitle: string | undefined;
+        let focusConcepts: string[] | undefined;
+        try {
+          const raw = sessionStorage.getItem("fdzy-practice-picked-v1");
+          if (raw) {
+            sessionStorage.removeItem("fdzy-practice-picked-v1");
+            const parsed = JSON.parse(raw) as {
+              ids?: unknown;
+              difficulty?: unknown;
+              title?: unknown;
+              focusConcepts?: unknown;
+            };
+            if (Array.isArray(parsed.ids)) {
+              pickedIds = parsed.ids.filter((id): id is string => typeof id === "string" && id.trim().length > 0);
+            }
+            if (parsed.difficulty === "step_up") pickedDifficulty = "step_up";
+            if (typeof parsed.title === "string" && parsed.title.trim()) customTitle = parsed.title.trim().slice(0, 60);
+            if (Array.isArray(parsed.focusConcepts)) {
+              focusConcepts = parsed.focusConcepts
+                .filter((c): c is string => typeof c === "string" && c.trim().length >= 2)
+                .map((c) => c.trim().slice(0, 32))
+                .slice(0, 4);
+            }
+          }
+        } catch {
+          // Ignore restricted sessionStorage errors.
+        }
+        const autoStart = params.get("auto_start") === "1" && Boolean(pickedIds?.length);
+        prefetchedNotebookRef.current = {
+          pickedIds,
+          pickedDifficulty,
+          customTitle,
+          focusConcepts,
+          autoStart,
+          promise: readNotebookPracticeItems(8, 2500, pickedIds),
+        };
+      }
+    } else if (params.get("practice_demo") === "1") {
+      mode = "practice";
+      void loadPracticeSheetModal().catch(() => {});
+    } else if (params.get("weak_map") === "1") {
+      mode = "weak-map";
+      void loadWeakKnowledgeMapModal().catch(() => {});
+    } else {
+      document.documentElement.removeAttribute("data-direct-launch");
+      return;
+    }
+    let active = true;
+    const handoff = () => {
+      if (!active) return;
+      setDirectLaunchOverlay(mode);
+      document.documentElement.removeAttribute("data-direct-launch");
+    };
+    queueMicrotask(handoff);
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Safety bound: never leave a direct-launch overlay stuck if consent/network fails.
+  useEffect(() => {
+    if (!directLaunchOverlay) return;
+    const guard = window.setTimeout(() => {
+      clearDirectLaunchChrome(false);
+    }, 8000);
+    return () => window.clearTimeout(guard);
+  }, [directLaunchOverlay, clearDirectLaunchChrome]);
+
   useEffect(() => {
     const timer = window.setTimeout(() => {
       setPracticeBetaEnabled(resolvePracticeBetaEnabled());
     }, 0);
     return () => window.clearTimeout(timer);
   }, []);
+
+  // Pre-warm PracticeSheetModal chunk whenever SheetCheck opens so switching from whole-sheet
+  // grading to practice-sheet drafting never flashes the underlying home screen.
   useEffect(() => {
-    // Wait until consent handshake (`ready`) completes so /learning/practice-sheet has a valid consent cookie.
-    if (!ready || practiceUrlHandledRef.current) return;
+    if (!sheetCheckOpen || !practiceBetaEnabled) return;
+    void loadPracticeSheetModal().catch(() => {});
+  }, [sheetCheckOpen, practiceBetaEnabled]);
+
+  useEffect(() => {
+    if (practiceUrlHandledRef.current) return;
     const params = new URLSearchParams(window.location.search);
+    if (params.get("weak_map") === "1") {
+      practiceUrlHandledRef.current = true;
+      let active = true;
+      queueMicrotask(() => {
+        if (!active) return;
+        setWeakMapOpen(true);
+        clearDirectLaunchChrome(true);
+      });
+      return () => {
+        active = false;
+      };
+    }
+    // Wait until consent handshake (`ready`) completes so /learning/practice-sheet has a valid consent cookie.
+    if (!ready) return;
     if (params.get("practice_demo") === "1") {
       practiceUrlHandledRef.current = true;
-      const timer = window.setTimeout(() => {
+      let active = true;
+      queueMicrotask(() => {
+        if (!active) return;
         setPracticeBetaEnabled(true);
         setPracticeSheetState({
           items: PRACTICE_DEMO_ITEMS,
@@ -310,49 +459,52 @@ export function EducationChatApp() {
           initialDifficulty: "same",
           autoStart: true,
         });
-      }, 40);
-      return () => window.clearTimeout(timer);
-    }
-    if (params.get("practice_notebook") === "1") {
-      practiceUrlHandledRef.current = true;
-      let active = true;
-      let pickedIds: string[] | undefined;
-      let pickedDifficulty: PracticeSheetDifficulty = "same";
-      try {
-        const raw = sessionStorage.getItem("fdzy-practice-picked-v1");
-        if (raw) {
-          sessionStorage.removeItem("fdzy-practice-picked-v1");
-          const parsed = JSON.parse(raw) as { ids?: unknown; difficulty?: unknown };
-          if (Array.isArray(parsed.ids)) {
-            pickedIds = parsed.ids.filter((id): id is string => typeof id === "string" && id.trim().length > 0);
-          }
-          if (parsed.difficulty === "step_up") pickedDifficulty = "step_up";
-        }
-      } catch {
-        // Ignore restricted sessionStorage errors.
-      }
-      const autoStart = params.get("auto_start") === "1" && Boolean(pickedIds?.length);
-      void readNotebookPracticeItems(8, 1500, pickedIds).then((items) => {
-        if (!active) return;
-        setPracticeBetaEnabled(true);
-        if (items.length === 0) {
-          setNotice("本地错题本还没有错题，可以先拍整页批改或录题后再生成巩固卷。");
-          return;
-        }
-        const uniqueSubjects = new Set(items.map((item) => item.subject).filter(Boolean));
-        setPracticeSheetState({
-          items,
-          subject: uniqueSubjects.size > 1 ? "mixed" : (items[0]?.subject ?? "math"),
-          gradeBand: "primary",
-          initialDifficulty: pickedDifficulty,
-          autoStart,
-        });
+        clearDirectLaunchChrome(true);
       });
       return () => {
         active = false;
       };
     }
-  }, [ready]);
+    if (params.get("practice_notebook") === "1") {
+      practiceUrlHandledRef.current = true;
+      let active = true;
+      const prefetched = prefetchedNotebookRef.current;
+      const pickedDifficulty = prefetched?.pickedDifficulty ?? "same";
+      const customTitle = prefetched?.customTitle;
+      const focusConcepts = prefetched?.focusConcepts;
+      const autoStart = prefetched?.autoStart ?? false;
+      const itemsPromise = prefetched?.promise ?? readNotebookPracticeItems(8, 2500);
+      void itemsPromise
+        .then((items) => {
+          if (!active) return;
+          setPracticeBetaEnabled(true);
+          if (items.length === 0) {
+            clearDirectLaunchChrome(true);
+            setNotice("本地错题本还没有错题，可以先拍整页批改或录题后再生成巩固卷。");
+            return;
+          }
+          const uniqueSubjects = new Set(items.map((item) => item.subject).filter(Boolean));
+          setPracticeSheetState({
+            items,
+            subject: uniqueSubjects.size > 1 ? "mixed" : (items[0]?.subject ?? "math"),
+            gradeBand: "primary",
+            initialDifficulty: pickedDifficulty,
+            customTitle,
+            focusConcepts,
+            autoStart,
+          });
+          clearDirectLaunchChrome(true);
+        })
+        .catch(() => {
+          if (!active) return;
+          clearDirectLaunchChrome(true);
+          setNotice("暂时无法读取错题本，请稍后重试。");
+        });
+      return () => {
+        active = false;
+      };
+    }
+  }, [ready, clearDirectLaunchChrome]);
   useEffect(() => {
     const url = sheetSession?.previewUrl;
     return () => {
@@ -1963,6 +2115,12 @@ export function EducationChatApp() {
           onClose={() => setSheetCheckOpen(false)}
         />
       )}
+      {directLaunchOverlay && !practiceSheetState && !weakMapOpen && (
+        <OptionalLoadingOverlay
+          label={directLaunchOverlay === "weak-map" ? "正在打开薄弱知识图谱…" : "正在准备全屏出卷台…"}
+          dark={directLaunchOverlay === "practice"}
+        />
+      )}
       {practiceSheetState && (
         <PracticeSheetModal
           sourceItems={practiceSheetState.items}
@@ -1970,12 +2128,32 @@ export function EducationChatApp() {
           subject={practiceSheetState.subject}
           gradeBand={practiceSheetState.gradeBand}
           initialDifficulty={practiceSheetState.initialDifficulty}
+          customTitle={practiceSheetState.customTitle}
+          focusConcepts={practiceSheetState.focusConcepts}
           autoStart={practiceSheetState.autoStart}
           reasoningLevel={reasoningLevel}
           onClose={() => setPracticeSheetState(null)}
           onGradePrintedSheet={() => {
             setPracticeSheetState(null);
             setSheetCheckOpen(true);
+          }}
+        />
+      )}
+      {weakMapOpen && (
+        <WeakKnowledgeMapModal
+          onClose={() => setWeakMapOpen(false)}
+          onLaunchPracticeSheet={(payload) => {
+            setWeakMapOpen(false);
+            setPracticeBetaEnabled(true);
+            setPracticeSheetState({
+              items: payload.items,
+              subject: payload.subject,
+              gradeBand: "primary",
+              initialDifficulty: payload.difficulty,
+              customTitle: payload.title,
+              focusConcepts: payload.focusConcepts,
+              autoStart: true,
+            });
           }}
         />
       )}
@@ -2045,6 +2223,7 @@ export function EducationChatApp() {
           onStartLogin={(action) => wechatAccount.startWechatLogin(action)}
           onOpenPaywall={() => openPaySheet("plans")}
           onOpenWechatGuide={() => openWechatGuide()}
+          onOpenWeakMap={() => setWeakMapOpen(true)}
           onLogout={() => wechatAccount.logout()}
         />
       )}

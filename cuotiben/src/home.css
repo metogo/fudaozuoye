@@ -254,6 +254,40 @@ html[lang="en"] .record-trigger { padding: 0 12px; font-size: 13px; }
 @media (hover: hover) { .tutor-return:hover { background: #e1ece5; } }
 
 /* Native custom-selection mode for generating printable practice sheets */
+.library-order-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+.weak-map-trigger {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 40px;
+  padding: 0 12px;
+  border-radius: 14px;
+  border: 1px solid #cce0d4;
+  background: #edf6f0;
+  color: var(--deep);
+  font-size: 13.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease;
+}
+.weak-map-trigger svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+}
+@media (hover: hover) {
+  .weak-map-trigger:hover {
+    background: #e0efe6;
+    border-color: #b4d2c0;
+  }
+}
 .practice-pick-trigger {
   flex: none;
   display: inline-flex;
