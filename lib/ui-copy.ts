@@ -570,7 +570,7 @@ export const englishUiCopy: Record<string, string> = {
   "在微信里也可以长按图片保存。": "In WeChat, you can also press and hold the image to save it.",
   "保存海报": "Save poster",
   "复制分享链接": "Copy share link",
-  "分享链接已复制。": "Share link copied.",
+  "分享链接已复制，快发送给好友吧！": "Link copied! Send it to a friend.",
   "请手动复制链接": "Copy this link manually",
   "生成进阶巩固卷": "Build challenge sheet",
   "已收进错题本": "Saved to Mistake Book",

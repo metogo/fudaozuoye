@@ -33,6 +33,7 @@ import type {
 import type { ReasoningLevel } from "@/lib/learning/types";
 import { CameraIcon, CloseIcon, ImageIcon } from "./icons";
 import { RichLearningText } from "./lazy-rich-learning-text";
+import { RecommendToFriend } from "./recommend-to-friend";
 import { useUiLocale, useUiText } from "./ui-language";
 import { useModalBackHistory } from "@/lib/browser/use-modal-back-history";
 import "./sheet-check.css";
@@ -108,8 +109,6 @@ const AMBIENT_SCAN_PULSES = [
 ];
 
 const NOTEBOOK_URL = `${process.env.NEXT_PUBLIC_BASE_PATH || ""}/cuotiben/`;
-const SHARE_POSTER_URL = `${process.env.NEXT_PUBLIC_BASE_PATH || ""}/brand/sheet-check-share-poster.png`;
-const SHARE_URL = "https://fudaozuoye.com/";
 
 function formatQuestionNumber(raw: string, locale: "zh" | "en" = "zh"): string {
   const clean = raw.trim();
@@ -181,9 +180,6 @@ export function SheetCheckModal({
   const [launchingItemId, setLaunchingItemId] = useState<string | null>(null);
   const [notebookSaving, setNotebookSaving] = useState(false);
   const [notebookToast, setNotebookToast] = useState("");
-  const [shareOpen, setShareOpen] = useState(false);
-  const [shareImageFailed, setShareImageFailed] = useState(false);
-  const [shareCopyState, setShareCopyState] = useState<"idle" | "copied" | "manual">("idle");
 
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [showPins, setShowPins] = useState(true);
@@ -313,32 +309,9 @@ export function SheetCheckModal({
     onClose();
   };
 
-  const openShare = () => {
-    const dialog = shareDialogRef.current;
-    if (!dialog || dialog.open) return;
-    setShareImageFailed(false);
-    setShareCopyState("idle");
-    dialog.showModal();
-    setShareOpen(true);
-  };
-
-  const closeShare = () => {
-    shareDialogRef.current?.close();
-    setShareOpen(false);
-  };
-
-  const copyShareUrl = async () => {
-    try {
-      await navigator.clipboard.writeText(SHARE_URL);
-      setShareCopyState("copied");
-    } catch {
-      setShareCopyState("manual");
-    }
-  };
-
   useModalBackHistory(true, "sheet-check", () => {
     if (shareDialogRef.current?.open) {
-      closeShare();
+      shareDialogRef.current.close();
       return false;
     }
     if (lightboxOpen) {
@@ -1226,14 +1199,7 @@ export function SheetCheckModal({
                           </button>
                         )
                       )}
-                      <button
-                        type="button"
-                        className="sheet-notebook-pill"
-                        aria-haspopup="dialog"
-                        onClick={openShare}
-                      >
-                        {t("推荐给朋友")}
-                      </button>
+                      <RecommendToFriend className="sheet-notebook-pill" nestedDialogRef={shareDialogRef} />
                       {showComplimentaryBadge && (
                         <span className="sheet-gift-pill">{t("✦ 赠 1 题免费精讲")}</span>
                       )}
@@ -1615,59 +1581,6 @@ export function SheetCheckModal({
           </div>
         )}
       </div>
-      <dialog
-        ref={shareDialogRef}
-        className="sheet-share-dialog"
-        aria-labelledby="sheet-share-title"
-        onCancel={(event) => {
-          event.preventDefault();
-          event.stopPropagation();
-          closeShare();
-        }}
-      >
-        <header className="sheet-share-header">
-          <h2 id="sheet-share-title">{t("推荐给朋友")}</h2>
-          <button type="button" className="sheet-check-close" onClick={closeShare} aria-label={t("关闭弹窗")}>
-            <CloseIcon className="h-5 w-5" />
-          </button>
-        </header>
-        {shareOpen && (
-          <>
-            {shareImageFailed ? (
-              <p className="sheet-share-hint" role="status">{t("海报暂时无法显示，可以复制链接。")}</p>
-            ) : (
-              <>
-                <img
-                  className="sheet-share-poster"
-                  src={SHARE_POSTER_URL}
-                  alt={t("小逗号整页批改与变式巩固示例海报")}
-                  width={1200}
-                  height={1560}
-                  onError={() => setShareImageFailed(true)}
-                />
-                <p className="sheet-share-hint">{t("在微信里也可以长按图片保存。")}</p>
-              </>
-            )}
-            <div className="sheet-share-actions">
-              {!shareImageFailed && (
-                <a className="sheet-practice-pill" href={SHARE_POSTER_URL} download="小逗号-转发海报.png">
-                  {t("保存海报")}
-                </a>
-              )}
-              <button type="button" className="sheet-notebook-pill" onClick={() => void copyShareUrl()}>
-                {t("复制分享链接")}
-              </button>
-            </div>
-            {shareCopyState === "copied" && <p className="sheet-share-hint" role="status">{t("分享链接已复制。")}</p>}
-            {shareCopyState === "manual" && (
-              <label className="sheet-share-manual">
-                {t("请手动复制链接")}
-                <input type="url" readOnly value={SHARE_URL} onFocus={(event) => event.currentTarget.select()} />
-              </label>
-            )}
-          </>
-        )}
-      </dialog>
     </dialog>,
     document.body,
   );

@@ -12,7 +12,7 @@ import { parseLearningPrompt, stripLearningChoiceLabel } from "@/lib/learning/pr
 import { ChatThinking } from "./chat-thinking";
 import { gradeBandLabels } from "@/lib/learning/grade-pedagogy";
 import type { ChatMessage, IllustrationAvailability, LearningChoice, LearningGate, LearningSession, ProblemSnapshot, ReasoningAvailability, ReasoningLevel, SuggestedQuestion } from "@/lib/learning/types";
-import { ArrowIcon, BookIcon, CameraIcon, CheckIcon, ChevronIcon, DownloadIcon, ImageIcon, InfoIcon, KeyboardIcon, PencilIcon, QuestionIcon, RefreshIcon, SendIcon, SparkIcon, TutorIcon } from "./icons";
+import { ArrowIcon, BookIcon, CameraIcon, CheckIcon, ChevronIcon, DownloadIcon, ImageIcon, InfoIcon, KeyboardIcon, PencilIcon, QuestionIcon, RefreshIcon, SendIcon, ShareIcon, SparkIcon, TutorIcon } from "./icons";
 import { CommaCompanion } from "./comma-companion";
 import { HomeWelcomeHero } from "./home-welcome-hero";
 import { HomeExamples } from "./home-examples";
@@ -39,6 +39,7 @@ import type { PayAbVariant, WechatUserEntitlement } from "@/lib/learning/wechat/
 import { formatDateZh, withPayAbParam } from "@/lib/browser/pay-ab";
 import { saveTutorProblemToNotebook } from "@/lib/browser/sheet-notebook-bridge";
 import { WechatEnvBanner } from "./wechat-env-guide";
+import { RecommendToFriend } from "./recommend-to-friend";
 const StepBlank = createOptionalLearningFeature<ComponentProps<typeof import("./step-blank").StepBlank>>(() => import("./step-blank").then(module => ({ default: module.StepBlank })), "步骤练习");
 const ConversationExport = createOptionalLearningFeature<ComponentProps<typeof import("./conversation-export").ConversationExport>>(() => import("./conversation-export").then(module => ({ default: module.ConversationExport })), "对话导出");
 const ConversationKnowledgeMap = createOptionalLearningFeature<ComponentProps<typeof import("./conversation-knowledge-map").ConversationKnowledgeMap>>(() => import("./conversation-knowledge-map").then(module => ({ default: module.ConversationKnowledgeMap })), "知识图谱", <ConversationMapPending/>);
@@ -631,6 +632,7 @@ export function LearningChat(props: LearningChatProps) {
             <input aria-label={t("从相册选择题目")} disabled={!props.ready} type="file" accept="image/*" className="sr-only" onChange={fileChange}/>
           </label>
           <button type="button" aria-label={t("白板写题")} className="home-secondary-action" disabled={!props.ready} onClick={() => props.onWhiteboard("question")}><PencilIcon className="h-6 w-6"/><span>{t("白板写题")}</span><ChevronIcon className="home-action-chevron"/></button>
+          <RecommendToFriend className="home-secondary-action" icon={<ShareIcon className="h-6 w-6" aria-hidden="true" />} />
         </div>
       </div>}
       {currentTask && !quote && <div className="mx-auto mb-2 flex max-w-2xl items-center gap-2 px-1"><span className="h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500"/><div className="min-w-0 flex-1"><span className="mr-1.5 text-[9px] font-semibold tracking-[.08em] text-stone-400">{t("当前环节")}</span><span className="text-[11px] font-semibold text-stone-600">{t(currentTask.intent)}</span></div>{answerMode && <button type="button" disabled={props.busy} onClick={() => { setQuestionGateId(questionMode ? null : gate?.id ?? null); setSelectedQuote(null); setInput(""); textareaRef.current?.focus(); }} className="min-h-11 shrink-0 rounded-xl px-2 text-[10px] font-semibold text-stone-500 transition hover:text-stone-900 disabled:opacity-40">{questionMode ? t("返回作答") : t("改为提问")}</button>}</div>}
